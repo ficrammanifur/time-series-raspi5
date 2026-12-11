@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+<meta name="theme-color" content="#2d6a4f" />
+<title>TaniPintar — Bawang Brebes</title>
+<link rel="manifest" href="manifest.json" />
+<script src="https://cdn.tailwindcss.com"></script>
+<script>
+  tailwind.config = {
+    theme: {
+      extend: {
+        colors: {
+          agro: {
+            50:'#f0f7f0',100:'#dcefdc',200:'#b9dfb9',300:'#8cc98c',
+            400:'#5aad5a',500:'#3a8f3a',600:'#2d6a4f',700:'#22553f',
+            800:'#1b4533',900:'#143328'
+          },
+          earth: {
+            50:'#faf6f0',100:'#f0e6d2',200:'#e0cba5',300:'#c9a86f',
+            400:'#b08a4a',500:'#8f6c34',600:'#6f5228',700:'#543d1e',
+            800:'#3d2c15',900:'#261b0d'
+          }
+        },
+        fontFamily: { sans: ['Inter','system-ui','sans-serif'] }
+      }
+    }
+  }
+</script>
+<style>
+  body { -webkit-tap-highlight-color: transparent; }
+  .safe-bottom { padding-bottom: env(safe-area-inset-bottom); }
+  .phase-dot.active { box-shadow: 0 0 0 3px rgba(58,143,58,.35); }
+  ::-webkit-scrollbar { width: 6px; height: 6px; }
+  ::-webkit-scrollbar-thumb { background:#b9dfb9; border-radius: 3px; }
+  .skeleton { background: linear-gradient(90deg,#e6efe6 25%,#f5faf5 50%,#e6efe6 75%); background-size: 200% 100%; animation: sk 1.4s infinite; }
+  @keyframes sk { 0%{background-position:200% 0} 100%{background-position:-200% 0} }
+</style>
+</head>
+<body class="bg-agro-50 text-earth-900 font-sans min-h-screen antialiased">
+
+<!-- ══════════ HEADER ══════════ -->
+<header class="sticky top-0 z-30 bg-agro-600 text-white shadow-md">
+  <div class="max-w-3xl mx-auto px-4 py-3 flex items-center justify-between">
+    <div class="flex items-center gap-2">
+      <div class="w-9 h-9 rounded-full bg-agro-400 flex items-center justify-center text-lg">🌱</div>
+      <div>
+        <h1 class="font-bold text-sm leading-tight">TaniPintar</h1>
+        <p class="text-[11px] text-agro-100 leading-tight">Bawang Merah Bima Brebes</p>
+      </div>
+    </div>
+    <div class="text-right text-[11px] leading-tight">
+      <div id="header-date" class="font-semibold">—</div>
+      <div id="header-weather" class="text-agro-100">Memuat cuaca…</div>
+    </div>
+  </div>
+</header>
+
+<main class="max-w-3xl mx-auto px-4 pb-24 pt-4 space-y-4">
+
+  <!-- ══════════ RINGKASAN KEBUN ══════════ -->
+  <section class="grid grid-cols-3 gap-2">
+    <div class="bg-white rounded-xl p-3 shadow-sm border border-agro-100">
+      <div class="text-[10px] uppercase tracking-wide text-earth-500 font-semibold">Total Petak</div>
+      <div class="text-2xl font-bold text-agro-700" id="stat-total">—</div>
+      <div class="text-[10px] text-earth-400">petak aktif</div>
+    </div>
+    <div class="bg-white rounded-xl p-3 shadow-sm border border-agro-100">
+      <div class="text-[10px] uppercase tracking-wide text-earth-500 font-semibold">Rata² HST</div>
+      <div class="text-2xl font-bold text-earth-600" id="stat-avg-hst">—</div>
+      <div class="text-[10px] text-earth-400">hari</div>
+    </div>
+    <div class="bg-white rounded-xl p-3 shadow-sm border border-agro-100">
+      <div class="text-[10px] uppercase tracking-wide text-earth-500 font-semibold">Siap Panen</div>
+      <div class="text-2xl font-bold text-red-600" id="stat-ready">—</div>
+      <div class="text-[10px] text-earth-400">≤ 7 hari lagi</div>
+    </div>
+  </section>
+
+  <!-- ══════════ TIMELINE 5 FASE ══════════ -->
+  <section class="bg-white rounded-xl p-4 shadow-sm border border-agro-100">
+    <div class="flex items-center justify-between mb-3">
+      <h2 class="text-sm font-bold text-earth-700">Siklus Bima Brebes (55–65 HST)</h2>
+      <span class="text-[10px] bg-agro-100 text-agro-700 px-2 py-0.5 rounded-full font-semibold" id="timeline-active-label">—</span>
+    </div>
+    <div class="relative">
+      <div class="absolute top-3 left-0 right-0 h-1 bg-agro-100 rounded-full"></div>
+      <div class="absolute top-3 left-0 h-1 bg-agro-500 rounded-full transition-all" id="timeline-progress" style="width:0%"></div>
+      <div class="relative flex justify-between" id="timeline-phases"></div>
+    </div>
+    <div class="mt-3 grid grid-cols-5 gap-1 text-[9px] text-center text-earth-500 leading-tight">
+      <div>1<br>Awal<br>0-10</div>
+      <div>2<br>Vegetatif<br>11-25</div>
+      <div>3<br>Umbi<br>26-40</div>
+      <div>4<br>Pengisian<br>41-50</div>
+      <div>5<br>Panen<br>51-65</div>
+    </div>
+  </section>
+
+  <!-- ══════════ DAFTAR PETAK ══════════ -->
+  <section>
+    <div class="flex items-center justify-between mb-2">
+      <h2 class="text-sm font-bold text-earth-700">🌿 Petak Saya</h2>
+      <button id="btn-add-plot" class="text-xs font-semibold bg-agro-600 hover:bg-agro-700 text-white px-3 py-1.5 rounded-lg shadow-sm active:scale-95 transition">
+        + Tambah Petak
+      </button>
+    </div>
+    <div id="plot-list" class="space-y-3"></div>
+  </section>
+
+  <!-- ══════════ INSIGHT AI ══════════ -->
+  <section class="bg-gradient-to-br from-agro-600 to-agro-700 text-white rounded-xl p-4 shadow-md">
+    <div class="flex items-center gap-2 mb-2">
+      <span class="text-lg">🤖</span>
+      <h2 class="text-sm font-bold">Insight AI Hari Ini</h2>
+      <span id="ai-status" class="ml-auto text-[10px] bg-white/20 px-2 py-0.5 rounded-full">memuat…</span>
+    </div>
+    <div id="ai-insight" class="text-sm leading-relaxed opacity-95 min-h-[3rem] skeleton text-transparent">Memuat insight dari AI…</div>
+  </section>
+
+  <!-- ══════════ TREN 7 HARI ══════════ -->
+  <section class="bg-white rounded-xl p-4 shadow-sm border border-agro-100">
+    <h2 class="text-sm font-bold text-earth-700 mb-2">📊 Tren Kesehatan 7 Hari</h2>
+    <canvas id="trend-chart" height="120"></canvas>
+  </section>
+
+  <footer class="text-center text-[10px] text-earth-400 pt-2 pb-4">
+    TaniPintar v1.0 · Bima Brebes · <span id="footer-mode">mode mock</span>
+  </footer>
+</main>
+
+<!-- ══════════ DRAWER CHAT AI ══════════ -->
+<div id="chat-backdrop" class="fixed inset-0 bg-black/40 z-40 hidden"></div>
+<aside id="chat-drawer" class="fixed bottom-0 left-0 right-0 z-50 bg-white rounded-t-2xl shadow-2xl translate-y-full transition-transform duration-300 max-h-[85vh] flex flex-col safe-bottom">
+  <div class="flex items-center justify-between p-3 border-b border-agro-100">
+    <div class="flex items-center gap-2">
+      <div class="w-8 h-8 rounded-full bg-agro-100 flex items-center justify-center">🤖</div>
+      <div>
+        <div class="text-sm font-bold text-earth-700">Teman Petani</div>
+        <div class="text-[10px] text-earth-400" id="chat-context-label">Konteks: —</div>
+      </div>
+    </div>
+    <button id="chat-close" class="text-earth-500 text-2xl leading-none px-2">×</button>
+  </div>
+  <div id="chat-messages" class="flex-1 overflow-y-auto p-3 space-y-2 bg-agro-50"></div>
+  <div class="p-3 border-t border-agro-100 bg-white">
+    <div id="quick-chips" class="flex gap-1.5 overflow-x-auto pb-2 mb-2"></div>
+    <form id="chat-form" class="flex gap-2">
+      <input id="chat-input" type="text" placeholder="Tanya apa saja soal bawang…" class="flex-1 text-sm px-3 py-2 rounded-lg border border-agro-200 focus:outline-none focus:ring-2 focus:ring-agro-400" autocomplete="off" />
+      <button type="submit" class="bg-agro-600 text-white px-4 py-2 rounded-lg font-semibold text-sm active:scale-95 transition">Kirim</button>
+    </form>
+  </div>
+</aside>
+
+<!-- ══════════ MODAL TAMBAH/EDIT PETAK ══════════ -->
+<div id="plot-modal" class="fixed inset-0 bg-black/50 z-50 hidden items-center justify-center p-4">
+  <div class="bg-white rounded-2xl w-full max-w-sm p-4 shadow-2xl">
+    <h3 id="plot-modal-title" class="font-bold text-earth-700 mb-3">Tambah Petak</h3>
+    <form id="plot-form" class="space-y-3">
+      <div>
+        <label class="text-xs font-semibold text-earth-600">Nama Petak</label>
+        <input name="name" required placeholder="misal A-4" class="w-full mt-1 text-sm px-3 py-2 rounded-lg border border-agro-200 focus:outline-none focus:ring-2 focus:ring-agro-400" />
+      </div>
+      <div>
+        <label class="text-xs font-semibold text-earth-600">Tanggal Tanam</label>
+        <input name="plantingDate" type="date" required class="w-full mt-1 text-sm px-3 py-2 rounded-lg border border-agro-200 focus:outline-none focus:ring-2 focus:ring-agro-400" />
+      </div>
+      <div>
+        <label class="text-xs font-semibold text-earth-600">Status Kondisi</label>
+        <select name="status" class="w-full mt-1 text-sm px-3 py-2 rounded-lg border border-agro-200 focus:outline-none focus:ring-2 focus:ring-agro-400">
+          <option value="Sehat">🟢 Sehat</option>
+          <option value="Perlu Perhatian">🟡 Perlu Perhatian</option>
+          <option value="Waspada">🔴 Waspada Hama/Penyakit</option>
+        </select>
+      </div>
+      <div class="flex gap-2 pt-2">
+        <button type="button" id="plot-cancel" class="flex-1 bg-earth-100 text-earth-700 font-semibold py-2 rounded-lg text-sm">Batal</button>
+        <button type="submit" class="flex-1 bg-agro-600 text-white font-semibold py-2 rounded-lg text-sm active:scale-95">Simpan</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
