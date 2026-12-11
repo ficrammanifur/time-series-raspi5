@@ -1,10 +1,11 @@
 /* ═══════════════════════════════════════════════════════════
    TaniPintar — Dashboard Monitoring Bawang Brebes
-   v1.1 — Sparkline SVG + Kamera AI
+   v1.2 — Sparkline SVG + Kamera AI + Cache Insight Fix
    ═══════════════════════════════════════════════════════════ */
 
 const API_BASE = 'https://api.ficrammanifur.cv';
 const LS_KEYS = { PLOTS:'tp_plots', CHAT:'tp_chat', INSIGHT:'tp_insight', TREND:'tp_trend' };
+const CACHE_VERSION = 2;
 
 const PHASES = [
   { id:1, name:'Awal Tumbuh',      start:0,  end:10 },
@@ -65,6 +66,30 @@ function hstBadge(hst){
   return {txt:`${left} hari lagi`, cls:'bg-agro-100 text-agro-700'};
 }
 
+// ─── HASH RINGKAS UNTUK INVALIDASI CACHE ─────────────────
+// Hash dari id+plantingDate+status semua petak.
+// Kalau salah satu berubah (tambah/edit/hapus), hash berubah → cache invalid.
+function plotsHash(list){
+  const sig = list
+    .map(p => `${p.id}|${p.plantingDate}|${p.status}`)
+    .sort()
+    .join(';');
+  let h = 0;
+  for (let i = 0; i < sig.length; i++){
+    h = ((h << 5) - h + sig.charCodeAt(i)) | 0;
+  }
+  return `${list.length}_${(h >>> 0).toString(36)}`;
+}
+
+// ─── MIGRASI CACHE LAMA ───────────────────────────────────
+function migrateCache(){
+  const v = Number(localStorage.getItem('tp_cache_ver') || 1);
+  if (v < CACHE_VERSION){
+    localStorage.removeItem(LS_KEYS.INSIGHT);
+    localStorage.setItem('tp_cache_ver', CACHE_VERSION);
+  }
+}
+
 // ═══════════════════════════════════════════════════════════
 // ADAPTER — gampang disambung ke Altare
 // ═══════════════════════════════════════════════════════════
@@ -117,6 +142,7 @@ function renderTimeline(){
   if (!plots.length){
     container.innerHTML = '<div class="text-xs text-earth-400 py-1">Belum ada petak</div>';
     $('#timeline-progress').style.width = '0%';
+    $('#timeline-active-label').textContent = '—';
     return;
   }
   const avg = plots.reduce((s,p)=>s+calcHST(p.plantingDate),0)/plots.length;
@@ -191,13 +217,15 @@ function renderPlots(){
 }
 
 // ═══════════════════════════════════════════════════════════
-// SPARKLINE SVG (pengganti Chart.js — ringan & rapi di mobile)
+// SPARKLINE SVG
 // ═══════════════════════════════════════════════════════════
 function generateTrend(){
   const raw = localStorage.getItem(LS_KEYS.TREND);
   if (raw){
-    const parsed = JSON.parse(raw);
-    if (parsed.date === today().toISOString().slice(0,10)) return parsed.data;
+    try{
+      const parsed = JSON.parse(raw);
+      if (parsed.date === today().toISOString().slice(0,10)) return parsed.data;
+    }catch{}
   }
   const labels=[], data=[];
   const base=78;
@@ -222,12 +250,10 @@ function renderSparkline(){
   const scaleY = v => H-PAD - ((v-min)/(max-min||1))*(H-PAD*2);
   const pts = vals.map((v,i)=>({x:PAD+i*stepX, y:scaleY(v), v}));
 
-  // area path
   const areaPath = `M${pts[0].x},${H-PAD} ` +
     pts.map(p=>`L${p.x},${p.y}`).join(' ') +
     ` L${pts[pts.length-1].x},${H-PAD} Z`;
 
-  // line path (smooth)
   let linePath = `M${pts[0].x},${pts[0].y}`;
   for (let i=1;i<pts.length;i++){
     const prev=pts[i-1], cur=pts[i];
@@ -235,7 +261,6 @@ function renderSparkline(){
     linePath += ` C${cx},${prev.y} ${cx},${cur.y} ${cur.x},${cur.y}`;
   }
 
-  // last point coords untuk dot
   const last = pts[pts.length-1];
 
   svg.innerHTML = `
@@ -245,7 +270,6 @@ function renderSparkline(){
         <stop offset="100%" stop-color="#3a8f3a" stop-opacity="0"/>
       </linearGradient>
     </defs>
-    <!-- grid horizontal -->
     ${[0.25,0.5,0.75].map(r=>`<line x1="${PAD}" x2="${W-PAD}" y1="${PAD+ (H-PAD*2)*r}" y2="${PAD+(H-PAD*2)*r}" stroke="#dcefdc" stroke-width="1"/>`).join('')}
     <path d="${areaPath}" fill="url(#spark-grad)"/>
     <path d="${linePath}" fill="none" stroke="#3a8f3a" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
@@ -254,14 +278,11 @@ function renderSparkline(){
     <text x="${last.x-2}" y="${Math.max(10,last.y-8)}" text-anchor="end" font-size="9" fill="#2d6a4f" font-weight="700">${last.v}</text>
   `;
 
-  // labels bawah
   $('#spark-labels').innerHTML = t.labels.map((l,i)=>{
-    // tampilkan hanya awal, tengah, akhir agar tidak berdesakan di mobile
     const show = i===0 || i===3 || i===6;
     return `<span class="flex-1 text-center ${show?'':'opacity-0'}">${show?l:''}</span>`;
   }).join('');
 
-  // summary
   const avg = Math.round(vals.reduce((a,b)=>a+b,0)/vals.length);
   const diff = vals[vals.length-1]-vals[0];
   const arrow = diff>=0 ? '+' : '';
@@ -269,23 +290,52 @@ function renderSparkline(){
 }
 
 // ═══════════════════════════════════════════════════════════
-// INSIGHT AI
+// INSIGHT AI — cache per tanggal + hash data petak
 // ═══════════════════════════════════════════════════════════
 async function loadInsight(){
   const statusEl = $('#ai-status');
-  const cached = localStorage.getItem(LS_KEYS.INSIGHT);
   const todayKey = today().toISOString().slice(0,10);
+  const sig = plotsHash(plots);
+  const cacheKey = `${todayKey}#${sig}`;
+
+  const cached = localStorage.getItem(LS_KEYS.INSIGHT);
   if (cached){
-    const obj = JSON.parse(cached);
-    if (obj.date === todayKey){ renderInsightText(obj.text); statusEl.textContent='cache'; return; }
+    try{
+      const obj = JSON.parse(cached);
+      if (obj.key === cacheKey){
+        renderInsightText(obj.text);
+        statusEl.textContent = 'cache';
+        statusEl.className = 'ml-auto text-[10px] bg-white/20 px-2 py-0.5 rounded-full';
+        return;
+      }
+    }catch{}
   }
+
+  // ── tidak ada petak: langsung fallback, jangan panggil AI ──
+  if (!plots.length){
+    renderInsightText('Belum ada petak untuk dianalisis. Tambahkan petak dulu ya.');
+    statusEl.textContent = 'kosong';
+    statusEl.className = 'ml-auto text-[10px] bg-white/20 px-2 py-0.5 rounded-full';
+    return;
+  }
+
   statusEl.textContent = 'memuat';
+  statusEl.className = 'ml-auto text-[10px] bg-white/20 px-2 py-0.5 rounded-full';
+
   try{
     const summary = plots.map(p=>{
       const hst = calcHST(p.plantingDate);
-      return `- Petak ${p.name}: ${hst} HST, Fase ${getPhase(hst).id}, status ${p.status}`;
+      return `- Petak ${p.name}: ${hst} HST, Fase ${getPhase(hst).id}, status ${p.status}, catatan: ${p.note || '-'}`;
     }).join('\n');
-    const prompt = `Kamu asisten agronomi bawang merah Bima Brebes. Beri 1 insight singkat (maks 3 kalimat) bahasa petani untuk dashboard. Fokus petak yang paling butuh perhatian. Data:\n${summary}`;
+
+    const prompt = `Kamu asisten agronomi bawang merah Bima Brebes.
+Data petak petani SAAT INI (hanya ini yang ada, jangan menyebut petak lain):
+${summary}
+
+Tugas: beri 1 insight singkat (maks 3 kalimat) dalam bahasa petani yang ramah.
+Fokus HANYA pada petak di atas. Kalau hanya ada 1 petak, cukup bahas petak itu.
+Jangan mengarang nama petak yang tidak ada di daftar.`;
+
     const resp = await fetch(`${API_BASE}/chat`,{
       method:'POST', headers:{'Content-Type':'application/json'},
       body: JSON.stringify({ message: prompt, analysisContext:null, history:[] }),
@@ -293,32 +343,69 @@ async function loadInsight(){
     });
     if (!resp.ok) throw new Error('HTTP '+resp.status);
     const data = await resp.json();
-    const text = data.reply || data.text || data.message || 'Tidak ada insight.';
+    let text = data.reply || data.text || data.message || '';
+
+    text = sanitizeInsight(text, plots);
+    if (!text) throw new Error('empty');
+
     renderInsightText(text);
     statusEl.textContent = 'AI live';
-    localStorage.setItem(LS_KEYS.INSIGHT, JSON.stringify({date:todayKey,text}));
-  }catch{
+    statusEl.className = 'ml-auto text-[10px] bg-white/20 px-2 py-0.5 rounded-full';
+    localStorage.setItem(LS_KEYS.INSIGHT, JSON.stringify({ key: cacheKey, text }));
+  }catch(e){
     renderInsightText(fallbackInsight());
     statusEl.textContent = 'offline';
     statusEl.className = 'ml-auto text-[10px] bg-yellow-400/30 px-2 py-0.5 rounded-full';
   }
 }
+
+// Buang kalimat yang menyebut petak yang tidak ada di daftar
+function sanitizeInsight(text, list){
+  if (!text) return '';
+  const validAll = new Set();
+  list.forEach(p => { validAll.add(p.name); validAll.add(p.id); });
+
+  const parts = text.split(/(?<=[.!?])\s+/);
+  const kept = parts.filter(s=>{
+    const matches = s.matchAll(/petak\s+([A-Za-z0-9\-]+)/gi);
+    for (const m of matches){
+      const name = m[1];
+      if (!validAll.has(name)) return false;
+    }
+    return true;
+  });
+  return kept.join(' ').trim();
+}
+
 function renderInsightText(txt){
   const el = $('#ai-insight');
   el.textContent = txt;
   el.classList.remove('skeleton','text-transparent');
   el.classList.add('opacity-95');
 }
+
 function fallbackInsight(){
-  if (!plots.length) return 'Belum ada petak untuk dianalisis. Tambahkan petak dulu.';
-  const sorted = [...plots].sort((a,b)=>{
-    const rank={'Sehat':0,'Perlu Perhatian':1,'Waspada':2};
-    return rank[b.status]-rank[a.status];
-  });
+  if (!plots.length) return 'Belum ada petak untuk dianalisis. Tambahkan petak dulu ya.';
+
+  if (plots.length === 1){
+    const t = plots[0];
+    const hst = calcHST(t.plantingDate);
+    const ph = getPhase(hst);
+    if (t.status === 'Waspada')
+      return `Petak ${t.name} (${hst} HST) berstatus waspada. Segera cek daun bagian bawah untuk bercak trotol atau ulat, dan kurangi kelembapan berlebih.`;
+    if (t.status === 'Perlu Perhatian')
+      return `Petak ${t.name} (${hst} HST, Fase ${ph.id}) perlu perhatian. Cek kelembapan tanah dan pastikan drainase lancar, terutama kalau daun menguning.`;
+    return `Petak ${t.name} di Fase ${ph.id} (${hst} HST) terpantau sehat. Jaga penyiraman rutin pagi hari dan pantau cuaca.`;
+  }
+
+  const rank = {'Sehat':0,'Perlu Perhatian':1,'Waspada':2};
+  const sorted = [...plots].sort((a,b)=> rank[b.status]-rank[a.status]);
   const t = sorted[0];
   const hst = calcHST(t.plantingDate);
-  if (t.status==='Waspada') return `Petak ${t.name} (${hst} HST) berstatus waspada. Cek daun bagian bawah untuk bercak trotol atau ulat, kurangi kelembapan berlebih.`;
-  if (t.status==='Perlu Perhatian') return `Petak ${t.name} (${hst} HST) perlu perhatian. Cek kelembapan tanah dan drainase. Daun menguning bisa tanda kurang nitrogen ringan.`;
+  if (t.status === 'Waspada')
+    return `Petak ${t.name} (${hst} HST) berstatus waspada. Cek daun bagian bawah untuk bercak trotol atau ulat, kurangi kelembapan berlebih.`;
+  if (t.status === 'Perlu Perhatian')
+    return `Petak ${t.name} (${hst} HST) perlu perhatian. Cek kelembapan tanah dan drainase. Daun menguning bisa tanda kurang nitrogen ringan.`;
   return `Semua petak terpantau sehat. Petak ${t.name} di Fase ${getPhase(hst).id} (${hst} HST) — jaga penyiraman pagi dan pantau cuaca.`;
 }
 
@@ -374,7 +461,6 @@ async function startCameraStream(){
     $('#camera-submit').classList.add('hidden');
   }catch(err){
     console.warn('Kamera gagal:', err);
-    // fallback ke galeri
     $('#file-input').click();
   }
 }
@@ -405,7 +491,6 @@ function showPreviewFromBlob(blob){
   $('#camera-empty').classList.add('hidden');
 }
 
-// Kompresi canvas: max width 800px, jpeg 0.75
 function compressImage(blob){
   return new Promise((resolve,reject)=>{
     const img = new Image();
@@ -456,9 +541,7 @@ async function analyzePhoto(){
 }
 
 function parseAnalysis(data){
-  // Kalau worker balikin JSON langsung
   if (data.fase_ke) return data;
-  // Kalau dibungkus { reply: "{...}" }
   const raw = data.reply || data.text || data.message;
   if (typeof raw === 'string'){
     try{
@@ -466,7 +549,6 @@ function parseAnalysis(data){
       if (match) return JSON.parse(match[0]);
     }catch{}
   }
-  // fallback
   return {
     fase_ke: 3,
     nama_fase: 'Fase 3 - Pembentukan Umbi',
@@ -521,11 +603,9 @@ function showResult(r, blob){
   modal.classList.remove('hidden');
   modal.classList.add('flex');
 
-  // tombol lanjut chat
   $('#result-chat').onclick = ()=>{
     modal.classList.add('hidden');
     modal.classList.remove('flex');
-    // konteks = hasil analisis
     activeChatPlot = { id:'foto', name:'Foto terbaru', analysis:r };
     $('#chat-context-label').textContent = `Konteks: Hasil analisis foto (${r.nama_fase||''})`;
     const raw = localStorage.getItem(LS_KEYS.CHAT);
@@ -629,6 +709,7 @@ function renderAll(){
   renderStats();
   renderTimeline();
   renderPlots();
+  loadInsight();   // refresh insight saat data petak berubah
 }
 
 // ═══════════════════════════════════════════════════════════
@@ -738,12 +819,12 @@ function bindEvents(){
 // BOOT
 // ═══════════════════════════════════════════════════════════
 (async function boot(){
+  migrateCache();                       // bersihkan cache format lama sekali
   plots = await DataAdapter.fetchPlots();
   await DataAdapter.savePlots(plots);
   renderHeader();
-  renderAll();
+  renderAll();                          // di dalamnya sudah panggil loadInsight()
   renderSparkline();
-  loadInsight();
   bindEvents();
   if ('serviceWorker' in navigator){
     navigator.serviceWorker.register('sw.js').catch(()=>{});
