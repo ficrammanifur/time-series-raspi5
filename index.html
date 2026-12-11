@@ -12,54 +12,79 @@
     theme: {
       extend: {
         colors: {
-          agro: {
-            50:'#f0f7f0',100:'#dcefdc',200:'#b9dfb9',300:'#8cc98c',
-            400:'#5aad5a',500:'#3a8f3a',600:'#2d6a4f',700:'#22553f',
-            800:'#1b4533',900:'#143328'
-          },
-          earth: {
-            50:'#faf6f0',100:'#f0e6d2',200:'#e0cba5',300:'#c9a86f',
-            400:'#b08a4a',500:'#8f6c34',600:'#6f5228',700:'#543d1e',
-            800:'#3d2c15',900:'#261b0d'
-          }
+          agro: {50:'#f0f7f0',100:'#dcefdc',200:'#b9dfb9',300:'#8cc98c',400:'#5aad5a',500:'#3a8f3a',600:'#2d6a4f',700:'#22553f',800:'#1b4533',900:'#143328'},
+          earth:{50:'#faf6f0',100:'#f0e6d2',200:'#e0cba5',300:'#c9a86f',400:'#b08a4a',500:'#8f6c34',600:'#6f5228',700:'#543d1e',800:'#3d2c15',900:'#261b0d'}
         },
-        fontFamily: { sans: ['Inter','system-ui','sans-serif'] }
+        fontFamily:{sans:['Inter','system-ui','sans-serif']}
       }
     }
   }
 </script>
 <style>
-  body { -webkit-tap-highlight-color: transparent; }
-  .safe-bottom { padding-bottom: env(safe-area-inset-bottom); }
-  .phase-dot.active { box-shadow: 0 0 0 3px rgba(58,143,58,.35); }
-  ::-webkit-scrollbar { width: 6px; height: 6px; }
-  ::-webkit-scrollbar-thumb { background:#b9dfb9; border-radius: 3px; }
-  .skeleton { background: linear-gradient(90deg,#e6efe6 25%,#f5faf5 50%,#e6efe6 75%); background-size: 200% 100%; animation: sk 1.4s infinite; }
-  @keyframes sk { 0%{background-position:200% 0} 100%{background-position:-200% 0} }
+  body{-webkit-tap-highlight-color:transparent;}
+  .safe-bottom{padding-bottom:env(safe-area-inset-bottom);}
+  .phase-dot.active{box-shadow:0 0 0 3px rgba(58,143,58,.35);}
+  ::-webkit-scrollbar{width:6px;height:6px;}
+  ::-webkit-scrollbar-thumb{background:#b9dfb9;border-radius:3px;}
+  .skeleton{background:linear-gradient(90deg,#e6efe6 25%,#f5faf5 50%,#e6efe6 75%);background-size:200% 100%;animation:sk 1.4s infinite;}
+  @keyframes sk{0%{background-position:200% 0}100%{background-position:-200% 0}}
+  /* SVG sparkline responsif */
+  .sparkline{width:100%;height:80px;display:block;}
+  /* Kamera preview */
+  #video-preview{width:100%;height:auto;max-height:60vh;object-fit:cover;background:#000;border-radius:.75rem;}
+  .icon{width:16px;height:16px;display:inline-block;vertical-align:-2px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;}
+  .icon-lg{width:20px;height:20px;}
 </style>
 </head>
 <body class="bg-agro-50 text-earth-900 font-sans min-h-screen antialiased">
 
-<!-- ══════════ HEADER ══════════ -->
+<!-- ═══════ SVG ICON SPRITE ═══════ -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-camera" viewBox="0 0 24 24"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></symbol>
+  <symbol id="i-chat" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></symbol>
+  <symbol id="i-edit" viewBox="0 0 24 24"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4z"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></symbol>
+  <symbol id="i-leaf" viewBox="0 0 24 24"><path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10z"/><path d="M2 21c0-3 1.85-5.36 5.08-6"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></symbol>
+  <symbol id="i-switch" viewBox="0 0 24 24"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></symbol>
+  <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></symbol>
+</svg>
+
+<!-- ═══════ HEADER ═══════ -->
 <header class="sticky top-0 z-30 bg-agro-600 text-white shadow-md">
-  <div class="max-w-3xl mx-auto px-4 py-3 flex items-center justify-between">
-    <div class="flex items-center gap-2">
-      <div class="w-9 h-9 rounded-full bg-agro-400 flex items-center justify-center text-lg">🌱</div>
-      <div>
-        <h1 class="font-bold text-sm leading-tight">TaniPintar</h1>
-        <p class="text-[11px] text-agro-100 leading-tight">Bawang Merah Bima Brebes</p>
+  <div class="max-w-3xl mx-auto px-4 py-3 flex items-center justify-between gap-2">
+    <div class="flex items-center gap-2 min-w-0">
+      <div class="w-9 h-9 rounded-full bg-agro-400 flex items-center justify-center shrink-0">
+        <svg class="icon icon-lg"><use href="#i-leaf"/></svg>
+      </div>
+      <div class="min-w-0">
+        <h1 class="font-bold text-sm leading-tight truncate">TaniPintar</h1>
+        <p class="text-[11px] text-agro-100 leading-tight truncate">Bawang Merah Bima Brebes</p>
       </div>
     </div>
-    <div class="text-right text-[11px] leading-tight">
+    <div class="text-right text-[11px] leading-tight shrink-0">
       <div id="header-date" class="font-semibold">—</div>
-      <div id="header-weather" class="text-agro-100">Memuat cuaca…</div>
+      <div id="header-weather" class="text-agro-100">Memuat…</div>
     </div>
   </div>
 </header>
 
 <main class="max-w-3xl mx-auto px-4 pb-24 pt-4 space-y-4">
 
-  <!-- ══════════ RINGKASAN KEBUN ══════════ -->
+  <!-- ═══════ AKSI UTAMA: KAMERA AI ═══════ -->
+  <section class="bg-white rounded-xl p-3 shadow-sm border border-agro-100">
+    <button id="btn-open-camera" class="w-full flex items-center justify-center gap-2 bg-agro-600 hover:bg-agro-700 active:scale-[.98] text-white font-semibold text-sm py-3 rounded-lg transition">
+      <svg class="icon icon-lg"><use href="#i-camera"/></svg>
+      Periksa Tanaman dengan Kamera
+    </button>
+    <p class="text-[11px] text-earth-500 text-center mt-2 leading-snug">
+      Foto daun atau umbi bawang, AI akan cek fase & saran perawatan hari ini
+    </p>
+  </section>
+
+  <!-- ═══════ RINGKASAN KEBUN ═══════ -->
   <section class="grid grid-cols-3 gap-2">
     <div class="bg-white rounded-xl p-3 shadow-sm border border-agro-100">
       <div class="text-[10px] uppercase tracking-wide text-earth-500 font-semibold">Total Petak</div>
@@ -78,13 +103,13 @@
     </div>
   </section>
 
-  <!-- ══════════ TIMELINE 5 FASE ══════════ -->
+  <!-- ═══════ TIMELINE 5 FASE ═══════ -->
   <section class="bg-white rounded-xl p-4 shadow-sm border border-agro-100">
-    <div class="flex items-center justify-between mb-3">
+    <div class="flex items-center justify-between mb-3 gap-2">
       <h2 class="text-sm font-bold text-earth-700">Siklus Bima Brebes (55–65 HST)</h2>
-      <span class="text-[10px] bg-agro-100 text-agro-700 px-2 py-0.5 rounded-full font-semibold" id="timeline-active-label">—</span>
+      <span class="text-[10px] bg-agro-100 text-agro-700 px-2 py-0.5 rounded-full font-semibold whitespace-nowrap" id="timeline-active-label">—</span>
     </div>
-    <div class="relative">
+    <div class="relative pt-1">
       <div class="absolute top-3 left-0 right-0 h-1 bg-agro-100 rounded-full"></div>
       <div class="absolute top-3 left-0 h-1 bg-agro-500 rounded-full transition-all" id="timeline-progress" style="width:0%"></div>
       <div class="relative flex justify-between" id="timeline-phases"></div>
@@ -98,65 +123,148 @@
     </div>
   </section>
 
-  <!-- ══════════ DAFTAR PETAK ══════════ -->
+  <!-- ═══════ INSIGHT AI ═══════ -->
+  <section class="bg-gradient-to-br from-agro-600 to-agro-700 text-white rounded-xl p-4 shadow-md">
+    <div class="flex items-center gap-2 mb-2">
+      <svg class="icon icon-lg"><use href="#i-leaf"/></svg>
+      <h2 class="text-sm font-bold">Insight AI Hari Ini</h2>
+      <span id="ai-status" class="ml-auto text-[10px] bg-white/20 px-2 py-0.5 rounded-full">memuat</span>
+    </div>
+    <div id="ai-insight" class="text-sm leading-relaxed opacity-95 min-h-[3rem] skeleton text-transparent">Memuat insight dari AI…</div>
+  </section>
+
+  <!-- ═══════ DAFTAR PETAK ═══════ -->
   <section>
-    <div class="flex items-center justify-between mb-2">
-      <h2 class="text-sm font-bold text-earth-700">🌿 Petak Saya</h2>
-      <button id="btn-add-plot" class="text-xs font-semibold bg-agro-600 hover:bg-agro-700 text-white px-3 py-1.5 rounded-lg shadow-sm active:scale-95 transition">
-        + Tambah Petak
+    <div class="flex items-center justify-between mb-2 gap-2">
+      <h2 class="text-sm font-bold text-earth-700">Petak Saya</h2>
+      <button id="btn-add-plot" class="flex items-center gap-1 text-xs font-semibold bg-agro-600 hover:bg-agro-700 text-white px-3 py-1.5 rounded-lg shadow-sm active:scale-95 transition">
+        <svg class="icon"><use href="#i-plus"/></svg>
+        Tambah Petak
       </button>
     </div>
     <div id="plot-list" class="space-y-3"></div>
   </section>
 
-  <!-- ══════════ INSIGHT AI ══════════ -->
-  <section class="bg-gradient-to-br from-agro-600 to-agro-700 text-white rounded-xl p-4 shadow-md">
-    <div class="flex items-center gap-2 mb-2">
-      <span class="text-lg">🤖</span>
-      <h2 class="text-sm font-bold">Insight AI Hari Ini</h2>
-      <span id="ai-status" class="ml-auto text-[10px] bg-white/20 px-2 py-0.5 rounded-full">memuat…</span>
-    </div>
-    <div id="ai-insight" class="text-sm leading-relaxed opacity-95 min-h-[3rem] skeleton text-transparent">Memuat insight dari AI…</div>
-  </section>
-
-  <!-- ══════════ TREN 7 HARI ══════════ -->
+  <!-- ═══════ TREN 7 HARI (SVG SPARKLINE) ═══════ -->
   <section class="bg-white rounded-xl p-4 shadow-sm border border-agro-100">
-    <h2 class="text-sm font-bold text-earth-700 mb-2">📊 Tren Kesehatan 7 Hari</h2>
-    <canvas id="trend-chart" height="120"></canvas>
+    <div class="flex items-center justify-between mb-1 gap-2">
+      <h2 class="text-sm font-bold text-earth-700">Tren Kesehatan 7 Hari</h2>
+      <span class="text-[10px] text-earth-400">skor rata-rata</span>
+    </div>
+    <div class="text-xs text-earth-500 mb-2" id="trend-summary">—</div>
+    <svg id="sparkline" class="sparkline" viewBox="0 0 320 80" preserveAspectRatio="none"></svg>
+    <div class="flex justify-between text-[9px] text-earth-400 mt-1" id="spark-labels"></div>
   </section>
 
   <footer class="text-center text-[10px] text-earth-400 pt-2 pb-4">
-    TaniPintar v1.0 · Bima Brebes · <span id="footer-mode">mode mock</span>
+    TaniPintar v1.1 &middot; Bima Brebes &middot; <span id="footer-mode">mode mock</span>
   </footer>
 </main>
 
-<!-- ══════════ DRAWER CHAT AI ══════════ -->
+<!-- ═══════ MODAL KAMERA ═══════ -->
+<div id="camera-modal" class="fixed inset-0 bg-black/70 z-50 hidden items-center justify-center p-3">
+  <div class="bg-white rounded-2xl w-full max-w-md shadow-2xl overflow-hidden">
+    <div class="flex items-center justify-between px-4 py-3 border-b border-agro-100">
+      <h3 class="font-bold text-earth-700 text-sm">Periksa Tanaman</h3>
+      <button id="camera-close" class="text-earth-500 p-1"><svg class="icon icon-lg"><use href="#i-x"/></svg></button>
+    </div>
+
+    <!-- Preview area -->
+    <div class="p-3 bg-earth-900">
+      <div id="camera-stage" class="relative">
+        <video id="video-preview" autoplay playsinline muted class="hidden"></video>
+        <img id="photo-preview" class="hidden w-full rounded-xl" alt="preview" />
+        <div id="camera-empty" class="flex flex-col items-center justify-center text-center py-10 text-white/70">
+          <svg class="icon icon-lg mb-2"><use href="#i-camera"/></svg>
+          <p class="text-xs">Pilih sumber foto di bawah</p>
+        </div>
+        <div id="camera-loading" class="hidden absolute inset-0 bg-black/60 flex flex-col items-center justify-center text-white rounded-xl">
+          <svg class="icon icon-lg animate-spin mb-2"><use href="#i-refresh"/></svg>
+          <p class="text-xs">Menganalisis…</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- Kontrol -->
+    <div class="p-3 space-y-2">
+      <div id="camera-actions" class="grid grid-cols-2 gap-2">
+        <button id="btn-use-camera" class="flex items-center justify-center gap-1 text-xs font-semibold bg-agro-600 text-white py-2.5 rounded-lg active:scale-95">
+          <svg class="icon"><use href="#i-camera"/></svg> Kamera
+        </button>
+        <button id="btn-use-gallery" class="flex items-center justify-center gap-1 text-xs font-semibold bg-earth-100 text-earth-700 py-2.5 rounded-lg active:scale-95">
+          <svg class="icon"><use href="#i-image"/></svg> Galeri
+        </button>
+      </div>
+
+      <div id="camera-capture" class="hidden grid-cols-3 gap-2">
+        <button id="btn-switch" class="flex items-center justify-center bg-earth-100 text-earth-700 py-2.5 rounded-lg active:scale-95">
+          <svg class="icon"><use href="#i-switch"/></svg>
+        </button>
+        <button id="btn-snap" class="flex items-center justify-center bg-agro-600 text-white py-2.5 rounded-lg font-semibold text-xs active:scale-95">
+          Jepret
+        </button>
+        <button id="btn-cancel-cam" class="flex items-center justify-center bg-earth-100 text-earth-700 py-2.5 rounded-lg active:scale-95">
+          <svg class="icon"><use href="#i-x"/></svg>
+        </button>
+      </div>
+
+      <div id="camera-submit" class="hidden">
+        <button id="btn-analyze" class="w-full bg-agro-600 text-white font-semibold text-sm py-2.5 rounded-lg active:scale-95">
+          Analisis dengan AI
+        </button>
+      </div>
+    </div>
+
+    <!-- Input file tersembunyi -->
+    <input id="file-input" type="file" accept="image/*" capture="environment" class="hidden" />
+  </div>
+</div>
+
+<!-- ═══════ MODAL HASIL ANALISIS ═══════ -->
+<div id="result-modal" class="fixed inset-0 bg-black/60 z-50 hidden items-center justify-center p-3">
+  <div class="bg-white rounded-2xl w-full max-w-md shadow-2xl max-h-[90vh] overflow-y-auto">
+    <div class="flex items-center justify-between px-4 py-3 border-b border-agro-100 sticky top-0 bg-white">
+      <h3 class="font-bold text-earth-700 text-sm">Hasil Analisis</h3>
+      <button id="result-close" class="text-earth-500 p-1"><svg class="icon icon-lg"><use href="#i-x"/></svg></button>
+    </div>
+    <div class="p-4 space-y-3 text-sm" id="result-body"></div>
+    <div class="px-4 pb-4">
+      <button id="result-chat" class="w-full flex items-center justify-center gap-1 bg-agro-600 text-white font-semibold text-sm py-2.5 rounded-lg active:scale-95">
+        <svg class="icon"><use href="#i-chat"/></svg> Tanya lanjutan ke AI
+      </button>
+    </div>
+  </div>
+</div>
+
+<!-- ═══════ DRAWER CHAT ═══════ -->
 <div id="chat-backdrop" class="fixed inset-0 bg-black/40 z-40 hidden"></div>
 <aside id="chat-drawer" class="fixed bottom-0 left-0 right-0 z-50 bg-white rounded-t-2xl shadow-2xl translate-y-full transition-transform duration-300 max-h-[85vh] flex flex-col safe-bottom">
   <div class="flex items-center justify-between p-3 border-b border-agro-100">
-    <div class="flex items-center gap-2">
-      <div class="w-8 h-8 rounded-full bg-agro-100 flex items-center justify-center">🤖</div>
-      <div>
+    <div class="flex items-center gap-2 min-w-0">
+      <div class="w-8 h-8 rounded-full bg-agro-100 text-agro-700 flex items-center justify-center shrink-0">
+        <svg class="icon"><use href="#i-chat"/></svg>
+      </div>
+      <div class="min-w-0">
         <div class="text-sm font-bold text-earth-700">Teman Petani</div>
-        <div class="text-[10px] text-earth-400" id="chat-context-label">Konteks: —</div>
+        <div class="text-[10px] text-earth-400 truncate" id="chat-context-label">Konteks: —</div>
       </div>
     </div>
-    <button id="chat-close" class="text-earth-500 text-2xl leading-none px-2">×</button>
+    <button id="chat-close" class="text-earth-500 p-1 shrink-0"><svg class="icon icon-lg"><use href="#i-x"/></svg></button>
   </div>
   <div id="chat-messages" class="flex-1 overflow-y-auto p-3 space-y-2 bg-agro-50"></div>
   <div class="p-3 border-t border-agro-100 bg-white">
     <div id="quick-chips" class="flex gap-1.5 overflow-x-auto pb-2 mb-2"></div>
     <form id="chat-form" class="flex gap-2">
-      <input id="chat-input" type="text" placeholder="Tanya apa saja soal bawang…" class="flex-1 text-sm px-3 py-2 rounded-lg border border-agro-200 focus:outline-none focus:ring-2 focus:ring-agro-400" autocomplete="off" />
-      <button type="submit" class="bg-agro-600 text-white px-4 py-2 rounded-lg font-semibold text-sm active:scale-95 transition">Kirim</button>
+      <input id="chat-input" type="text" placeholder="Tanya soal bawang…" class="flex-1 text-sm px-3 py-2 rounded-lg border border-agro-200 focus:outline-none focus:ring-2 focus:ring-agro-400" autocomplete="off" />
+      <button type="submit" class="bg-agro-600 text-white px-4 py-2 rounded-lg font-semibold text-sm active:scale-95">Kirim</button>
     </form>
   </div>
 </aside>
 
-<!-- ══════════ MODAL TAMBAH/EDIT PETAK ══════════ -->
+<!-- ═══════ MODAL TAMBAH/EDIT PETAK ═══════ -->
 <div id="plot-modal" class="fixed inset-0 bg-black/50 z-50 hidden items-center justify-center p-4">
   <div class="bg-white rounded-2xl w-full max-w-sm p-4 shadow-2xl">
-    <h3 id="plot-modal-title" class="font-bold text-earth-700 mb-3">Tambah Petak</h3>
+    <h3 id="plot-modal-title" class="font-bold text-earth-700 mb-3 text-sm">Tambah Petak</h3>
     <form id="plot-form" class="space-y-3">
       <div>
         <label class="text-xs font-semibold text-earth-600">Nama Petak</label>
@@ -169,9 +277,9 @@
       <div>
         <label class="text-xs font-semibold text-earth-600">Status Kondisi</label>
         <select name="status" class="w-full mt-1 text-sm px-3 py-2 rounded-lg border border-agro-200 focus:outline-none focus:ring-2 focus:ring-agro-400">
-          <option value="Sehat">🟢 Sehat</option>
-          <option value="Perlu Perhatian">🟡 Perlu Perhatian</option>
-          <option value="Waspada">🔴 Waspada Hama/Penyakit</option>
+          <option value="Sehat">Sehat</option>
+          <option value="Perlu Perhatian">Perlu Perhatian</option>
+          <option value="Waspada">Waspada Hama/Penyakit</option>
         </select>
       </div>
       <div class="flex gap-2 pt-2">
@@ -182,7 +290,6 @@
   </div>
 </div>
 
-<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
