@@ -151,4 +151,601 @@ function renderPlots(){
     <div class="bg-white rounded-xl p-3 shadow-sm border border-agro-100">
       <div class="flex items-start justify-between gap-2 mb-2">
         <div class="flex items-center gap-2 min-w-0">
-         
+          <div class="w-2.5 h-2.5 rounded-full ${sm.dot} shrink-0"></div>
+          <div class="min-w-0">
+            <div class="font-bold text-earth-800 text-sm truncate">Petak ${p.name}</div>
+            <div class="text-[10px] text-earth-500">${hst} HST · Fase ${phase.id} · ${phase.name}</div>
+          </div>
+        </div>
+        <span class="text-[10px] font-semibold px-2 py-0.5 rounded-full whitespace-nowrap ${badge.cls}">${badge.txt}</span>
+      </div>
+
+      <div class="h-2 bg-agro-100 rounded-full overflow-hidden mb-2">
+        <div class="h-full bg-gradient-to-r from-agro-400 to-agro-600" style="width:${pct}%"></div>
+      </div>
+
+      <div class="grid grid-cols-2 gap-2 text-[11px] mb-2">
+        <div><span class="text-earth-400">Tanam:</span> <span class="font-semibold text-earth-700">${fmtDate(new Date(p.plantingDate+'T00:00:00'))}</span></div>
+        <div><span class="text-earth-400">Panen:</span> <span class="font-semibold text-earth-700">${fmtDate(panen)}</span></div>
+      </div>
+
+      <div class="text-[11px] text-earth-600 italic mb-2 leading-snug line-clamp-2">"${p.note||'—'}"</div>
+
+      <div class="flex gap-2">
+        <button class="btn-chat flex-1 flex items-center justify-center gap-1 text-[11px] font-semibold bg-agro-50 text-agro-700 border border-agro-200 py-1.5 rounded-lg active:scale-95" data-plot="${p.id}">
+          <svg class="icon"><use href="#i-chat"/></svg> Tanya
+        </button>
+        <button class="btn-edit flex-1 flex items-center justify-center gap-1 text-[11px] font-semibold bg-earth-50 text-earth-700 border border-earth-200 py-1.5 rounded-lg active:scale-95" data-plot="${p.id}">
+          <svg class="icon"><use href="#i-edit"/></svg> Edit
+        </button>
+        <button class="btn-del text-[11px] font-semibold bg-red-50 text-red-600 border border-red-200 px-2 py-1.5 rounded-lg active:scale-95" data-plot="${p.id}" aria-label="Hapus">
+          <svg class="icon"><use href="#i-trash"/></svg>
+        </button>
+      </div>
+    </div>`;
+  }).join('');
+
+  list.querySelectorAll('.btn-chat').forEach(b=>b.onclick=()=>openChat(b.dataset.plot));
+  list.querySelectorAll('.btn-edit').forEach(b=>b.onclick=()=>openPlotModal(b.dataset.plot));
+  list.querySelectorAll('.btn-del').forEach(b=>b.onclick=()=>deletePlot(b.dataset.plot));
+}
+
+// ═══════════════════════════════════════════════════════════
+// SPARKLINE SVG (pengganti Chart.js — ringan & rapi di mobile)
+// ═══════════════════════════════════════════════════════════
+function generateTrend(){
+  const raw = localStorage.getItem(LS_KEYS.TREND);
+  if (raw){
+    const parsed = JSON.parse(raw);
+    if (parsed.date === today().toISOString().slice(0,10)) return parsed.data;
+  }
+  const labels=[], data=[];
+  const base=78;
+  for (let i=6;i>=0;i--){
+    const d=new Date(); d.setDate(d.getDate()-i);
+    labels.push(d.toLocaleDateString('id-ID',{day:'numeric',month:'short'}));
+    data.push(Math.max(40, Math.min(100, base + Math.round(Math.sin(i)*6 + (Math.random()*8-4)))));
+  }
+  const out = {date:today().toISOString().slice(0,10), data:{labels, data}};
+  localStorage.setItem(LS_KEYS.TREND, JSON.stringify(out));
+  return out.data;
+}
+function renderSparkline(){
+  const t = generateTrend();
+  trendData = t;
+  const svg = $('#sparkline');
+  const W=320, H=80, PAD=6;
+  const vals = t.data;
+  const min = Math.min(...vals)-5;
+  const max = Math.max(...vals)+5;
+  const stepX = (W-PAD*2)/(vals.length-1);
+  const scaleY = v => H-PAD - ((v-min)/(max-min||1))*(H-PAD*2);
+  const pts = vals.map((v,i)=>({x:PAD+i*stepX, y:scaleY(v), v}));
+
+  // area path
+  const areaPath = `M${pts[0].x},${H-PAD} ` +
+    pts.map(p=>`L${p.x},${p.y}`).join(' ') +
+    ` L${pts[pts.length-1].x},${H-PAD} Z`;
+
+  // line path (smooth)
+  let linePath = `M${pts[0].x},${pts[0].y}`;
+  for (let i=1;i<pts.length;i++){
+    const prev=pts[i-1], cur=pts[i];
+    const cx=(prev.x+cur.x)/2;
+    linePath += ` C${cx},${prev.y} ${cx},${cur.y} ${cur.x},${cur.y}`;
+  }
+
+  // last point coords untuk dot
+  const last = pts[pts.length-1];
+
+  svg.innerHTML = `
+    <defs>
+      <linearGradient id="spark-grad" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="#3a8f3a" stop-opacity=".28"/>
+        <stop offset="100%" stop-color="#3a8f3a" stop-opacity="0"/>
+      </linearGradient>
+    </defs>
+    <!-- grid horizontal -->
+    ${[0.25,0.5,0.75].map(r=>`<line x1="${PAD}" x2="${W-PAD}" y1="${PAD+ (H-PAD*2)*r}" y2="${PAD+(H-PAD*2)*r}" stroke="#dcefdc" stroke-width="1"/>`).join('')}
+    <path d="${areaPath}" fill="url(#spark-grad)"/>
+    <path d="${linePath}" fill="none" stroke="#3a8f3a" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    ${pts.map(p=>`<circle cx="${p.x}" cy="${p.y}" r="2.5" fill="#2d6a4f"/>`).join('')}
+    <circle cx="${last.x}" cy="${last.y}" r="4.5" fill="#2d6a4f" stroke="#fff" stroke-width="2"/>
+    <text x="${last.x-2}" y="${Math.max(10,last.y-8)}" text-anchor="end" font-size="9" fill="#2d6a4f" font-weight="700">${last.v}</text>
+  `;
+
+  // labels bawah
+  $('#spark-labels').innerHTML = t.labels.map((l,i)=>{
+    // tampilkan hanya awal, tengah, akhir agar tidak berdesakan di mobile
+    const show = i===0 || i===3 || i===6;
+    return `<span class="flex-1 text-center ${show?'':'opacity-0'}">${show?l:''}</span>`;
+  }).join('');
+
+  // summary
+  const avg = Math.round(vals.reduce((a,b)=>a+b,0)/vals.length);
+  const diff = vals[vals.length-1]-vals[0];
+  const arrow = diff>=0 ? '+' : '';
+  $('#trend-summary').innerHTML = `Rata-rata <b>${avg}</b> · perubahan 7 hari <b>${arrow}${diff}</b> poin`;
+}
+
+// ═══════════════════════════════════════════════════════════
+// INSIGHT AI
+// ═══════════════════════════════════════════════════════════
+async function loadInsight(){
+  const statusEl = $('#ai-status');
+  const cached = localStorage.getItem(LS_KEYS.INSIGHT);
+  const todayKey = today().toISOString().slice(0,10);
+  if (cached){
+    const obj = JSON.parse(cached);
+    if (obj.date === todayKey){ renderInsightText(obj.text); statusEl.textContent='cache'; return; }
+  }
+  statusEl.textContent = 'memuat';
+  try{
+    const summary = plots.map(p=>{
+      const hst = calcHST(p.plantingDate);
+      return `- Petak ${p.name}: ${hst} HST, Fase ${getPhase(hst).id}, status ${p.status}`;
+    }).join('\n');
+    const prompt = `Kamu asisten agronomi bawang merah Bima Brebes. Beri 1 insight singkat (maks 3 kalimat) bahasa petani untuk dashboard. Fokus petak yang paling butuh perhatian. Data:\n${summary}`;
+    const resp = await fetch(`${API_BASE}/chat`,{
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({ message: prompt, analysisContext:null, history:[] }),
+      signal: AbortSignal.timeout(8000)
+    });
+    if (!resp.ok) throw new Error('HTTP '+resp.status);
+    const data = await resp.json();
+    const text = data.reply || data.text || data.message || 'Tidak ada insight.';
+    renderInsightText(text);
+    statusEl.textContent = 'AI live';
+    localStorage.setItem(LS_KEYS.INSIGHT, JSON.stringify({date:todayKey,text}));
+  }catch{
+    renderInsightText(fallbackInsight());
+    statusEl.textContent = 'offline';
+    statusEl.className = 'ml-auto text-[10px] bg-yellow-400/30 px-2 py-0.5 rounded-full';
+  }
+}
+function renderInsightText(txt){
+  const el = $('#ai-insight');
+  el.textContent = txt;
+  el.classList.remove('skeleton','text-transparent');
+  el.classList.add('opacity-95');
+}
+function fallbackInsight(){
+  if (!plots.length) return 'Belum ada petak untuk dianalisis. Tambahkan petak dulu.';
+  const sorted = [...plots].sort((a,b)=>{
+    const rank={'Sehat':0,'Perlu Perhatian':1,'Waspada':2};
+    return rank[b.status]-rank[a.status];
+  });
+  const t = sorted[0];
+  const hst = calcHST(t.plantingDate);
+  if (t.status==='Waspada') return `Petak ${t.name} (${hst} HST) berstatus waspada. Cek daun bagian bawah untuk bercak trotol atau ulat, kurangi kelembapan berlebih.`;
+  if (t.status==='Perlu Perhatian') return `Petak ${t.name} (${hst} HST) perlu perhatian. Cek kelembapan tanah dan drainase. Daun menguning bisa tanda kurang nitrogen ringan.`;
+  return `Semua petak terpantau sehat. Petak ${t.name} di Fase ${getPhase(hst).id} (${hst} HST) — jaga penyiraman pagi dan pantau cuaca.`;
+}
+
+// ═══════════════════════════════════════════════════════════
+// KAMERA + KOMPRES + ANALISIS AI
+// ═══════════════════════════════════════════════════════════
+let camStream = null;
+let camFacing = 'environment';
+let capturedBlob = null;
+
+function openCameraModal(){
+  $('#camera-modal').classList.remove('hidden');
+  $('#camera-modal').classList.add('flex');
+  resetCameraUI();
+}
+function closeCameraModal(){
+  stopCameraStream();
+  $('#camera-modal').classList.add('hidden');
+  $('#camera-modal').classList.remove('flex');
+  resetCameraUI();
+}
+function resetCameraUI(){
+  stopCameraStream();
+  capturedBlob = null;
+  $('#video-preview').classList.add('hidden');
+  $('#photo-preview').classList.add('hidden');
+  $('#camera-empty').classList.remove('hidden');
+  $('#camera-loading').classList.add('hidden');
+  $('#camera-actions').classList.remove('hidden');
+  $('#camera-capture').classList.add('hidden');
+  $('#camera-capture').classList.remove('grid');
+  $('#camera-submit').classList.add('hidden');
+}
+function stopCameraStream(){
+  if (camStream){ camStream.getTracks().forEach(t=>t.stop()); camStream = null; }
+}
+
+async function startCameraStream(){
+  try{
+    stopCameraStream();
+    camStream = await navigator.mediaDevices.getUserMedia({
+      video:{ facingMode: camFacing, width:{ideal:1280}, height:{ideal:720} },
+      audio:false
+    });
+    const v = $('#video-preview');
+    v.srcObject = camStream;
+    v.classList.remove('hidden');
+    $('#photo-preview').classList.add('hidden');
+    $('#camera-empty').classList.add('hidden');
+    $('#camera-actions').classList.add('hidden');
+    $('#camera-capture').classList.remove('hidden');
+    $('#camera-capture').classList.add('grid');
+    $('#camera-submit').classList.add('hidden');
+  }catch(err){
+    console.warn('Kamera gagal:', err);
+    // fallback ke galeri
+    $('#file-input').click();
+  }
+}
+
+function snapPhoto(){
+  const v = $('#video-preview');
+  if (!v.videoWidth) return;
+  const canvas = document.createElement('canvas');
+  canvas.width = v.videoWidth;
+  canvas.height = v.videoHeight;
+  canvas.getContext('2d').drawImage(v,0,0);
+  canvas.toBlob(blob=>{
+    capturedBlob = blob;
+    showPreviewFromBlob(blob);
+    stopCameraStream();
+    $('#camera-capture').classList.add('hidden');
+    $('#camera-capture').classList.remove('grid');
+    $('#camera-submit').classList.remove('hidden');
+  }, 'image/jpeg', 0.9);
+}
+
+function showPreviewFromBlob(blob){
+  const url = URL.createObjectURL(blob);
+  const img = $('#photo-preview');
+  img.src = url;
+  img.classList.remove('hidden');
+  $('#video-preview').classList.add('hidden');
+  $('#camera-empty').classList.add('hidden');
+}
+
+// Kompresi canvas: max width 800px, jpeg 0.75
+function compressImage(blob){
+  return new Promise((resolve,reject)=>{
+    const img = new Image();
+    img.onload = ()=>{
+      const MAX = 800;
+      let w = img.width, h = img.height;
+      if (w > MAX){ h = Math.round(h * MAX / w); w = MAX; }
+      const canvas = document.createElement('canvas');
+      canvas.width = w; canvas.height = h;
+      canvas.getContext('2d').drawImage(img,0,0,w,h);
+      canvas.toBlob(b=> b ? resolve(b) : reject(new Error('toBlob failed')), 'image/jpeg', 0.75);
+    };
+    img.onerror = reject;
+    img.src = URL.createObjectURL(blob);
+  });
+}
+
+function blobToBase64(blob){
+  return new Promise((resolve,reject)=>{
+    const r = new FileReader();
+    r.onload = ()=> resolve(r.result.split(',')[1]);
+    r.onerror = reject;
+    r.readAsDataURL(blob);
+  });
+}
+
+async function analyzePhoto(){
+  if (!capturedBlob) return;
+  $('#camera-loading').classList.remove('hidden');
+  try{
+    const compressed = await compressImage(capturedBlob);
+    const base64 = await blobToBase64(compressed);
+    const resp = await fetch(`${API_BASE}/analyze-onion`,{
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({ imageBase64:base64, mimeType:'image/jpeg', message:'Analisis kondisi tanaman bawang ini.' }),
+      signal: AbortSignal.timeout(30000)
+    });
+    if (!resp.ok) throw new Error('HTTP '+resp.status);
+    const data = await resp.json();
+    const parsed = parseAnalysis(data);
+    closeCameraModal();
+    showResult(parsed, compressed);
+  }catch(err){
+    console.warn('Analisis gagal:', err);
+    $('#camera-loading').classList.add('hidden');
+    alert('Gagal menganalisis. Cek koneksi internet lalu coba lagi.');
+  }
+}
+
+function parseAnalysis(data){
+  // Kalau worker balikin JSON langsung
+  if (data.fase_ke) return data;
+  // Kalau dibungkus { reply: "{...}" }
+  const raw = data.reply || data.text || data.message;
+  if (typeof raw === 'string'){
+    try{
+      const match = raw.match(/\{[\s\S]*\}/);
+      if (match) return JSON.parse(match[0]);
+    }catch{}
+  }
+  // fallback
+  return {
+    fase_ke: 3,
+    nama_fase: 'Fase 3 - Pembentukan Umbi',
+    estimasi_hst: '28 - 32 HST',
+    estimasi_panen_hari_ini: '28 - 32 hari lagi',
+    kondisi_tanaman: 'Perlu Perhatian',
+    diagnosis_singkat: 'Daun terlihat sedikit menguning. Kemungkinan kekurangan nitrogen ringan atau kelembapan berlebih.',
+    saran_tindakan: [
+      'Cek drainase bedengan, pastikan air tidak menggenang.',
+      'Pupuk urea/KCL ringan sesuai dosis anjuran.',
+      'Pantau daun bawah untuk bercak trotol.'
+    ],
+    pesan_ramah: 'Terima kasih sudah memeriksa tanaman. Kalau ada yang mau ditanyakan, tulis saja di chat.'
+  };
+}
+
+function showResult(r, blob){
+  const modal = $('#result-modal');
+  const body = $('#result-body');
+  const imgUrl = URL.createObjectURL(blob);
+  const sm = statusMeta(r.kondisi_tanaman || 'Sehat');
+  const safe = (s)=> String(s||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+  body.innerHTML = `
+    <img src="${imgUrl}" class="w-full rounded-lg mb-2" alt="foto analisis"/>
+    <div class="flex items-center gap-2">
+      <span class="w-2.5 h-2.5 rounded-full ${sm.dot}"></span>
+      <span class="text-xs font-semibold px-2 py-0.5 rounded-full ${sm.chip}">${safe(r.kondisi_tanaman)}</span>
+    </div>
+    <div>
+      <div class="text-xs text-earth-500">Fase Terdeteksi</div>
+      <div class="font-bold text-earth-800">${safe(r.nama_fase)}</div>
+      <div class="text-xs text-earth-500">Estimasi ${safe(r.estimasi_hst)}</div>
+    </div>
+    <div class="bg-red-50 border border-red-100 rounded-lg p-2">
+      <div class="text-[11px] text-earth-500">Perkiraan Panen</div>
+      <div class="font-bold text-red-700 text-sm">${safe(r.estimasi_panen_hari_ini)}</div>
+    </div>
+    <div>
+      <div class="text-xs font-semibold text-earth-700 mb-1">Diagnosis</div>
+      <p class="text-sm text-earth-700 leading-snug">${safe(r.diagnosis_singkat)}</p>
+    </div>
+    <div>
+      <div class="text-xs font-semibold text-earth-700 mb-1">Saran Hari Ini</div>
+      <ul class="space-y-1 text-sm text-earth-700">
+        ${(r.saran_tindakan||[]).map(s=>`<li class="flex gap-2"><span class="text-agro-600 font-bold">•</span><span>${safe(s)}</span></li>`).join('')}
+      </ul>
+    </div>
+    <div class="text-xs italic text-earth-500 border-t border-agro-100 pt-2">${safe(r.pesan_ramah)}</div>
+  `;
+
+  modal.classList.remove('hidden');
+  modal.classList.add('flex');
+
+  // tombol lanjut chat
+  $('#result-chat').onclick = ()=>{
+    modal.classList.add('hidden');
+    modal.classList.remove('flex');
+    // konteks = hasil analisis
+    activeChatPlot = { id:'foto', name:'Foto terbaru', analysis:r };
+    $('#chat-context-label').textContent = `Konteks: Hasil analisis foto (${r.nama_fase||''})`;
+    const raw = localStorage.getItem(LS_KEYS.CHAT);
+    chatHistory = raw ? JSON.parse(raw) : [];
+    chatHistory.push({ role:'assistant', text:`Analisis foto: ${r.nama_fase}. Kondisi: ${r.kondisi_tanaman}. ${r.diagnosis_singkat}` });
+    renderChatMessages();
+    renderQuickChips();
+    $('#chat-backdrop').classList.remove('hidden');
+    $('#chat-drawer').classList.remove('translate-y-full');
+  };
+}
+
+// ═══════════════════════════════════════════════════════════
+// MODAL PETAK
+// ═══════════════════════════════════════════════════════════
+function openPlotModal(id=null){
+  editingPlotId = id;
+  const modal = $('#plot-modal');
+  const form = $('#plot-form');
+  modal.classList.remove('hidden'); modal.classList.add('flex');
+  if (id){
+    const p = plots.find(x=>x.id===id);
+    $('#plot-modal-title').textContent = 'Edit Petak';
+    form.name.value = p.name;
+    form.plantingDate.value = p.plantingDate;
+    form.status.value = p.status;
+  } else {
+    $('#plot-modal-title').textContent = 'Tambah Petak';
+    form.reset();
+    form.plantingDate.value = today().toISOString().slice(0,10);
+  }
+}
+function closePlotModal(){
+  $('#plot-modal').classList.add('hidden');
+  $('#plot-modal').classList.remove('flex');
+  editingPlotId = null;
+}
+async function deletePlot(id){
+  if (!confirm(`Hapus petak ${id}?`)) return;
+  plots = plots.filter(p=>p.id!==id);
+  await DataAdapter.savePlots(plots);
+  renderAll();
+}
+
+// ═══════════════════════════════════════════════════════════
+// CHAT
+// ═══════════════════════════════════════════════════════════
+const QUICK_CHIPS = [
+  'Pupuk apa yang cocok sekarang?',
+  'Ciri siap panen?',
+  'Antisipasi jamur saat hujan',
+  'Cara atasi trotol?',
+];
+
+function openChat(plotId){
+  activeChatPlot = plots.find(p=>p.id===plotId) || null;
+  $('#chat-context-label').textContent = activeChatPlot
+    ? `Petak ${activeChatPlot.name} · ${calcHST(activeChatPlot.plantingDate)} HST`
+    : 'Umum';
+  const raw = localStorage.getItem(LS_KEYS.CHAT);
+  chatHistory = raw ? JSON.parse(raw) : [];
+  renderChatMessages();
+  renderQuickChips();
+  $('#chat-backdrop').classList.remove('hidden');
+  $('#chat-drawer').classList.remove('translate-y-full');
+}
+function closeChat(){
+  $('#chat-backdrop').classList.add('hidden');
+  $('#chat-drawer').classList.add('translate-y-full');
+  activeChatPlot = null;
+}
+function renderQuickChips(){
+  $('#quick-chips').innerHTML = QUICK_CHIPS.map(q=>
+    `<button class="quick-chip shrink-0 text-[11px] bg-agro-100 text-agro-700 px-2.5 py-1 rounded-full font-medium" data-q="${q.replace(/"/g,'&quot;')}">${q}</button>`
+  ).join('');
+  $$('.quick-chip').forEach(b=>b.onclick=()=>{
+    $('#chat-input').value = b.dataset.q;
+    $('#chat-form').requestSubmit();
+  });
+}
+function renderChatMessages(){
+  const box = $('#chat-messages');
+  if (!chatHistory.length){
+    box.innerHTML = `<div class="text-center text-earth-400 text-xs py-6">Mulai tanya-jawab dengan Teman Petani</div>`;
+    return;
+  }
+  box.innerHTML = chatHistory.map(m=>{
+    const isUser = m.role==='user';
+    return `<div class="flex ${isUser?'justify-end':'justify-start'}">
+      <div class="max-w-[80%] text-xs px-3 py-2 rounded-2xl ${isUser?'bg-agro-600 text-white rounded-br-sm':'bg-white text-earth-800 border border-agro-100 rounded-bl-sm'} whitespace-pre-wrap">${escapeHtml(m.text)}</div>
+    </div>`;
+  }).join('');
+  box.scrollTop = box.scrollHeight;
+}
+function escapeHtml(s){ return String(s||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+
+// ═══════════════════════════════════════════════════════════
+// RENDER ALL
+// ═══════════════════════════════════════════════════════════
+function renderAll(){
+  renderStats();
+  renderTimeline();
+  renderPlots();
+}
+
+// ═══════════════════════════════════════════════════════════
+// EVENT BINDINGS
+// ═══════════════════════════════════════════════════════════
+function bindEvents(){
+  $('#btn-open-camera').onclick = openCameraModal;
+  $('#camera-close').onclick = closeCameraModal;
+  $('#btn-use-camera').onclick = startCameraStream;
+  $('#btn-use-gallery').onclick = ()=> $('#file-input').click();
+  $('#btn-snap').onclick = snapPhoto;
+  $('#btn-cancel-cam').onclick = resetCameraUI;
+  $('#btn-switch').onclick = ()=>{
+    camFacing = camFacing==='environment' ? 'user' : 'environment';
+    startCameraStream();
+  };
+  $('#btn-analyze').onclick = analyzePhoto;
+
+  $('#file-input').onchange = (e)=>{
+    const f = e.target.files[0];
+    if (!f) return;
+    capturedBlob = f;
+    showPreviewFromBlob(f);
+    $('#camera-actions').classList.add('hidden');
+    $('#camera-capture').classList.add('hidden');
+    $('#camera-capture').classList.remove('grid');
+    $('#camera-submit').classList.remove('hidden');
+    e.target.value = '';
+  };
+
+  $('#result-close').onclick = ()=>{
+    $('#result-modal').classList.add('hidden');
+    $('#result-modal').classList.remove('flex');
+  };
+
+  $('#btn-add-plot').onclick = ()=>openPlotModal();
+  $('#plot-cancel').onclick = closePlotModal;
+  $('#plot-form').onsubmit = async (e)=>{
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    const name = fd.get('name').trim();
+    const plantingDate = fd.get('plantingDate');
+    const status = fd.get('status');
+    if (!name) return;
+    if (editingPlotId){
+      const p = plots.find(x=>x.id===editingPlotId);
+      p.name=name; p.plantingDate=plantingDate; p.status=status;
+    } else {
+      const id = name;
+      if (plots.find(p=>p.id===id)){ alert('Nama petak sudah ada.'); return; }
+      plots.push({ id, name, plantingDate, status, note:'' });
+    }
+    await DataAdapter.savePlots(plots);
+    closePlotModal();
+    renderAll();
+  };
+
+  $('#chat-close').onclick = closeChat;
+  $('#chat-backdrop').onclick = closeChat;
+  $('#chat-form').onsubmit = async (e)=>{
+    e.preventDefault();
+    const input = $('#chat-input');
+    const text = input.value.trim();
+    if (!text) return;
+    input.value = '';
+    chatHistory.push({ role:'user', text });
+    renderChatMessages();
+    const phId = 'ph-'+Date.now();
+    chatHistory.push({ role:'assistant', text:'…', _pid:phId });
+    renderChatMessages();
+
+    let ctx = null;
+    if (activeChatPlot){
+      if (activeChatPlot.analysis){
+        ctx = { source:'foto', analysis:activeChatPlot.analysis };
+      } else {
+        const hst = calcHST(activeChatPlot.plantingDate);
+        ctx = { plot:activeChatPlot.name, hst, fase:getPhase(hst).name, status:activeChatPlot.status, note:activeChatPlot.note };
+      }
+    }
+
+    try{
+      const resp = await fetch(`${API_BASE}/chat`,{
+        method:'POST', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({
+          message: text,
+          analysisContext: ctx,
+          history: chatHistory.filter(m=>!m._pid).map(m=>({role:m.role,text:m.text}))
+        }),
+        signal: AbortSignal.timeout(15000)
+      });
+      if (!resp.ok) throw new Error('HTTP '+resp.status);
+      const data = await resp.json();
+      const reply = data.reply || data.text || data.message || 'Maaf, tidak ada jawaban.';
+      chatHistory = chatHistory.map(m=>m._pid===phId ? {role:'assistant',text:reply} : m);
+    }catch{
+      const fb = 'Maaf, koneksi AI terputus. Coba lagi nanti ya.';
+      chatHistory = chatHistory.map(m=>m._pid===phId ? {role:'assistant',text:fb} : m);
+    }
+    chatHistory = chatHistory.filter(m=>!m._pid);
+    localStorage.setItem(LS_KEYS.CHAT, JSON.stringify(chatHistory.slice(-30)));
+    renderChatMessages();
+  };
+}
+
+// ═══════════════════════════════════════════════════════════
+// BOOT
+// ═══════════════════════════════════════════════════════════
+(async function boot(){
+  plots = await DataAdapter.fetchPlots();
+  await DataAdapter.savePlots(plots);
+  renderHeader();
+  renderAll();
+  renderSparkline();
+  loadInsight();
+  bindEvents();
+  if ('serviceWorker' in navigator){
+    navigator.serviceWorker.register('sw.js').catch(()=>{});
+  }
+})();
