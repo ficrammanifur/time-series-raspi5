@@ -387,4 +387,109 @@ function openChat(plotId){
 }
 function closeChat(){
   $('#chat-backdrop').classList.add('hidden');
-  $('#chat-drawer').classList.add('translate-y
+  $('#chat-drawer').classList.add('translate-y-full');
+  activeChatPlot = null;
+}
+function renderQuickChips(){
+  $('#quick-chips').innerHTML = QUICK_CHIPS.map(q=>
+    `<button class="quick-chip shrink-0 text-[11px] bg-agro-100 text-agro-700 px-2.5 py-1 rounded-full font-medium" data-q="${q}">${q}</button>`
+  ).join('');
+  $$('.quick-chip').forEach(b=>b.onclick=()=>{
+    $('#chat-input').value = b.dataset.q;
+    $('#chat-form').requestSubmit();
+  });
+}
+function renderChatMessages(){
+  const box = $('#chat-messages');
+  if (!chatHistory.length){
+    box.innerHTML = `<div class="text-center text-earth-400 text-xs py-6">Mulai tanya-jawab dengan Teman Petani 🌱</div>`;
+    return;
+  }
+  box.innerHTML = chatHistory.map(m=>{
+    const isUser = m.role==='user';
+    return `<div class="flex ${isUser?'justify-end':'justify-start'}">
+      <div class="max-w-[80%] text-xs px-3 py-2 rounded-2xl ${isUser?'bg-agro-600 text-white rounded-br-sm':'bg-white text-earth-800 border border-agro-100 rounded-bl-sm'} whitespace-pre-wrap">${escapeHtml(m.text)}</div>
+    </div>`;
+  }).join('');
+  box.scrollTop = box.scrollHeight;
+}
+function escapeHtml(s){ return s.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+
+$('#chat-close').onclick = closeChat;
+$('#chat-backdrop').onclick = closeChat;
+
+$('#chat-form').onsubmit = async (e)=>{
+  e.preventDefault();
+  const input = $('#chat-input');
+  const text = input.value.trim();
+  if (!text) return;
+  input.value = '';
+
+  chatHistory.push({role:'user', text});
+  renderChatMessages();
+  // placeholder asisten
+  const phId = 'ph-'+Date.now();
+  chatHistory.push({role:'assistant', text:'…', _pid:phId});
+  renderChatMessages();
+
+  const ctx = activeChatPlot ? {
+    plot: activeChatPlot.name,
+    hst: calcHST(activeChatPlot.plantingDate),
+    fase: getPhase(calcHST(activeChatPlot.plantingDate)).name,
+    status: activeChatPlot.status,
+    note: activeChatPlot.note,
+  } : null;
+
+  try{
+    const resp = await fetch(`${API_BASE}/chat`,{
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({
+        message: text,
+        analysisContext: ctx,
+        history: chatHistory.filter(m=>!m._pid).map(m=>({role:m.role, text:m.text}))
+      }),
+      signal: AbortSignal.timeout(15000)
+    });
+    if (!resp.ok) throw new Error('HTTP '+resp.status);
+    const data = await resp.json();
+    const reply = data.reply || data.text || data.message || JSON.stringify(data);
+    chatHistory = chatHistory.map(m=>m._pid===phId ? {role:'assistant', text:reply} : m);
+  }catch(err){
+    console.warn('Chat gagal:', err);
+    const fb = activeChatPlot
+      ? `Maaf, koneksi AI sedang terputus. Untuk petak ${activeChatPlot.name} (${calcHST(activeChatPlot.plantingDate)} HST), pastikan penyiraman pagi & cek daun bagian bawah. Coba lagi nanti ya.`
+      : `Maaf, koneksi AI terputus. Coba lagi nanti atau periksa jaringan internet.`;
+    chatHistory = chatHistory.map(m=>m._pid===phId ? {role:'assistant', text:fb} : m);
+  }
+  // bersihkan placeholder & simpan
+  chatHistory = chatHistory.filter(m=>!m._pid);
+  localStorage.setItem(LS_KEYS.CHAT, JSON.stringify(chatHistory.slice(-30)));
+  renderChatMessages();
+};
+
+// ═══════════════════════════════════════════════════════════
+// RENDER ALL
+// ═══════════════════════════════════════════════════════════
+function renderAll(){
+  renderStats();
+  renderTimeline();
+  renderPlots();
+}
+
+// ═══════════════════════════════════════════════════════════
+// BOOT
+// ═══════════════════════════════════════════════════════════
+(async function boot(){
+  plots = await DataAdapter.fetchPlots();
+  await DataAdapter.savePlots(plots);
+  renderHeader();
+  renderAll();
+  renderTrend();
+  loadInsight();
+
+  // daftar service worker
+  if ('serviceWorker' in navigator){
+    navigator.serviceWorker.register('sw.js').catch(()=>{});
+  }
+})();
