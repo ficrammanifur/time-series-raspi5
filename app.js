@@ -1,10 +1,9 @@
 /* ═══════════════════════════════════════════════════════════
    TaniPintar — Dashboard Monitoring Bawang Brebes
-   v1.3 — Sparkline + Kamera AI + Endpoint Worker Baru
+   v1.3 — Sesuai worker.js asli (/analyze-photo + /chat)
    ═══════════════════════════════════════════════════════════ */
 
 const API_BASE = 'https://ficram-chat-api.ficramm.workers.dev';
-// Kalau nanti api.ficrammanifur.cv sudah aktif, tinggal ganti ke situ.
 
 const ENDPOINT_ANALYZE = `${API_BASE}/analyze-photo`;
 const ENDPOINT_CHAT    = `${API_BASE}/chat`;
@@ -38,7 +37,7 @@ let editingPlotId = null;
 let activeChatPlot = null;
 let chatHistory = [];
 let trendData = [];
-let lastAnalysis = null;   // simpan hasil analisis terakhir (untuk chat lanjutan)
+let lastAnalysis = null;
 
 // ─── HELPERS ──────────────────────────────────────────────
 const $ = (s)=>document.querySelector(s);
@@ -332,17 +331,15 @@ async function loadInsight(){
       return `- Petak ${p.name}: ${hst} HST, Fase ${getPhase(hst).id}, status ${p.status}, catatan: ${p.note || '-'}`;
     }).join('\n');
 
-    const prompt = `Kamu asisten agronomi bawang merah Bima Brebes.
-Data petak petani SAAT INI (hanya ini yang ada, jangan menyebut petak lain):
-${summary}
-
-Tugas: beri 1 insight singkat (maks 3 kalimat) dalam bahasa petani yang ramah.
-Fokus HANYA pada petak di atas. Kalau hanya ada 1 petak, cukup bahas petak itu.
-Jangan mengarang nama petak yang tidak ada di daftar.`;
+    const prompt = `Data petak petani SAAT INI (hanya ini yang ada, jangan menyebut petak lain):\n${summary}\n\nBerikan 1 insight singkat (maks 3 kalimat) dalam bahasa petani yang ramah. Fokus HANYA pada petak di atas. Kalau hanya ada 1 petak, cukup bahas petak itu. Jangan mengarang nama petak yang tidak ada di daftar.`;
 
     const resp = await fetch(ENDPOINT_CHAT,{
       method:'POST', headers:{'Content-Type':'application/json'},
-      body: JSON.stringify({ message: prompt, analysisContext:null, history:[] }),
+      body: JSON.stringify({
+        message: prompt,
+        context: '',
+        history: []
+      }),
       signal: AbortSignal.timeout(8000)
     });
     if (!resp.ok) throw new Error('HTTP '+resp.status);
@@ -528,7 +525,6 @@ async function analyzePhoto(){
   if (!capturedBlob) return;
   $('#camera-loading').classList.remove('hidden');
 
-  // Hitung HST dari input tanggal (opsional)
   const dateInput = $('#input-plant-date')?.value;
   if (dateInput){
     const d = new Date(dateInput + 'T00:00:00');
@@ -565,13 +561,11 @@ async function analyzePhoto(){
 }
 
 /**
- * Parser universal: menerima 3 kemungkinan format response.
- *  1. { status, prediction:{...}, advice }  ← endpoint /analyze-photo
- *  2. { fase_ke, nama_fase, ... }           ← endpoint /analyze-onion (legacy)
- *  3. { reply: "{...}" }                    ← worker versi lama
+ * Parser: menerima format worker kamu { status, prediction, advice }.
+ * Juga fallback ke format lama /analyze-onion { fase_ke, ... }.
  */
 function parseAnalysis(data){
-  // ── FORMAT 1: Worker /analyze-photo ──
+  // FORMAT UTAMA: { prediction:{...}, advice }
   if (data.prediction && data.prediction.predicted_label){
     const p = data.prediction;
     const hstNow = capturedHST || estimateHSTFromPhase(p.phase_number, p.hst_range);
@@ -583,12 +577,10 @@ function parseAnalysis(data){
       return '';
     })();
 
-    // Kondisi tanaman diturunkan dari confidence
     const kondisi = p.confidence >= 0.85 ? 'Sehat'
                   : p.confidence >= 0.6  ? 'Perlu Perhatian'
                   : 'Waspada';
 
-    // Ekstrak 3 saran dari teks advice Gemini
     const saran = extractSuggestions(data.advice);
 
     return {
@@ -608,10 +600,10 @@ function parseAnalysis(data){
     };
   }
 
-  // ── FORMAT 2: Legacy /analyze-onion ──
+  // FORMAT LAMA: { fase_ke, ... }
   if (data.fase_ke) return data;
 
-  // ── FORMAT 3: dibungkus { reply: "{...}" } ──
+  // FORMAT dibungkus { reply: "{...}" }
   const raw = data.reply || data.text || data.message;
   if (typeof raw === 'string'){
     try{
@@ -620,7 +612,7 @@ function parseAnalysis(data){
     }catch{}
   }
 
-  // ── Fallback ──
+  // Fallback
   return {
     fase_ke: 3,
     nama_fase: 'Fase 3 - Pembentukan Umbi',
@@ -869,31 +861,40 @@ function bindEvents(){
     const text = input.value.trim();
     if (!text) return;
     input.value = '';
+
     chatHistory.push({ role:'user', text });
     renderChatMessages();
+
     const phId = 'ph-'+Date.now();
     chatHistory.push({ role:'assistant', text:'…', _pid:phId });
     renderChatMessages();
 
-    // Bangun konteks untuk worker
-    let ctx = null;
+    // Bangun context STRING (sesuai worker kamu: body.context)
+    let contextStr = '';
     if (activeChatPlot){
       if (activeChatPlot.analysis){
-        const raw = activeChatPlot.analysis._raw || {};
-        ctx = {
-          source:'foto',
-          prediction: raw.prediction || null,
-          advice_prev: raw.advice || activeChatPlot.analysis.diagnosis_singkat || null
-        };
+        const a = activeChatPlot.analysis;
+        const raw = a._raw || {};
+        const p = raw.prediction || {};
+        const lines = [
+          'Konteks: hasil analisis foto terbaru.',
+          `Fase terdeteksi: ${a.nama_fase || '-'}`,
+          `Estimasi HST: ${a.estimasi_hst || '-'}`,
+          `Kondisi: ${a.kondisi_tanaman || '-'}`,
+          `Diagnosis: ${a.diagnosis_singkat || '-'}`,
+        ];
+        if (p.confidence != null) lines.push(`Confidence model: ${(p.confidence*100).toFixed(1)}%`);
+        if (p.scores) lines.push(`Skor fase: ${JSON.stringify(p.scores)}`);
+        contextStr = lines.join('\n');
       } else {
         const hst = calcHST(activeChatPlot.plantingDate);
-        ctx = {
-          plot: activeChatPlot.name,
-          hst,
-          fase: getPhase(hst).name,
-          status: activeChatPlot.status,
-          note: activeChatPlot.note
-        };
+        const ph = getPhase(hst);
+        contextStr = [
+          `Konteks: petak ${activeChatPlot.name}.`,
+          `Umur: ${hst} HST (Fase ${ph.id} - ${ph.name}).`,
+          `Status: ${activeChatPlot.status}.`,
+          activeChatPlot.note ? `Catatan: ${activeChatPlot.note}` : '',
+        ].filter(Boolean).join('\n');
       }
     }
 
@@ -902,8 +903,11 @@ function bindEvents(){
         method:'POST', headers:{'Content-Type':'application/json'},
         body: JSON.stringify({
           message: text,
-          analysisContext: ctx,
-          history: chatHistory.filter(m=>!m._pid).map(m=>({role:m.role,text:m.text}))
+          context: contextStr,
+          history: chatHistory
+            .filter(m => !m._pid)
+            .slice(-10)
+            .map(m => ({ role: m.role, text: m.text }))
         }),
         signal: AbortSignal.timeout(20000)
       });
@@ -911,7 +915,8 @@ function bindEvents(){
       const data = await resp.json();
       const reply = data.reply || data.text || data.message || 'Maaf, tidak ada jawaban.';
       chatHistory = chatHistory.map(m=>m._pid===phId ? {role:'assistant',text:reply} : m);
-    }catch{
+    }catch(err){
+      console.warn('Chat gagal:', err);
       const fb = 'Maaf, koneksi AI terputus. Coba lagi nanti ya.';
       chatHistory = chatHistory.map(m=>m._pid===phId ? {role:'assistant',text:fb} : m);
     }
