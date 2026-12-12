@@ -1,9 +1,14 @@
 /* ═══════════════════════════════════════════════════════════
    TaniPintar — Dashboard Monitoring Bawang Brebes
-   v1.2 — Sparkline SVG + Kamera AI + Cache Insight Fix
+   v1.3 — Sparkline + Kamera AI + Endpoint Worker Baru
    ═══════════════════════════════════════════════════════════ */
 
-const API_BASE = 'https://api.ficrammanifur.cv';
+const API_BASE = 'https://ficram-chat-api.ficramm.workers.dev';
+// Kalau nanti api.ficrammanifur.cv sudah aktif, tinggal ganti ke situ.
+
+const ENDPOINT_ANALYZE = `${API_BASE}/analyze-photo`;
+const ENDPOINT_CHAT    = `${API_BASE}/chat`;
+
 const LS_KEYS = { PLOTS:'tp_plots', CHAT:'tp_chat', INSIGHT:'tp_insight', TREND:'tp_trend' };
 const CACHE_VERSION = 2;
 
@@ -33,6 +38,7 @@ let editingPlotId = null;
 let activeChatPlot = null;
 let chatHistory = [];
 let trendData = [];
+let lastAnalysis = null;   // simpan hasil analisis terakhir (untuk chat lanjutan)
 
 // ─── HELPERS ──────────────────────────────────────────────
 const $ = (s)=>document.querySelector(s);
@@ -65,10 +71,9 @@ function hstBadge(hst){
   if (left<=15) return {txt:'Mendekati panen', cls:'bg-yellow-100 text-yellow-700'};
   return {txt:`${left} hari lagi`, cls:'bg-agro-100 text-agro-700'};
 }
+function escapeHtml(s){ return String(s||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 
 // ─── HASH RINGKAS UNTUK INVALIDASI CACHE ─────────────────
-// Hash dari id+plantingDate+status semua petak.
-// Kalau salah satu berubah (tambah/edit/hapus), hash berubah → cache invalid.
 function plotsHash(list){
   const sig = list
     .map(p => `${p.id}|${p.plantingDate}|${p.status}`)
@@ -91,7 +96,7 @@ function migrateCache(){
 }
 
 // ═══════════════════════════════════════════════════════════
-// ADAPTER — gampang disambung ke Altare
+// ADAPTER
 // ═══════════════════════════════════════════════════════════
 const DataAdapter = {
   async fetchPlots(){
@@ -195,7 +200,7 @@ function renderPlots(){
         <div><span class="text-earth-400">Panen:</span> <span class="font-semibold text-earth-700">${fmtDate(panen)}</span></div>
       </div>
 
-      <div class="text-[11px] text-earth-600 italic mb-2 leading-snug line-clamp-2">"${p.note||'—'}"</div>
+      <div class="text-[11px] text-earth-600 italic mb-2 leading-snug line-clamp-2">"${escapeHtml(p.note)||'—'}"</div>
 
       <div class="flex gap-2">
         <button class="btn-chat flex-1 flex items-center justify-center gap-1 text-[11px] font-semibold bg-agro-50 text-agro-700 border border-agro-200 py-1.5 rounded-lg active:scale-95" data-plot="${p.id}">
@@ -290,7 +295,7 @@ function renderSparkline(){
 }
 
 // ═══════════════════════════════════════════════════════════
-// INSIGHT AI — cache per tanggal + hash data petak
+// INSIGHT AI
 // ═══════════════════════════════════════════════════════════
 async function loadInsight(){
   const statusEl = $('#ai-status');
@@ -311,7 +316,6 @@ async function loadInsight(){
     }catch{}
   }
 
-  // ── tidak ada petak: langsung fallback, jangan panggil AI ──
   if (!plots.length){
     renderInsightText('Belum ada petak untuk dianalisis. Tambahkan petak dulu ya.');
     statusEl.textContent = 'kosong';
@@ -336,7 +340,7 @@ Tugas: beri 1 insight singkat (maks 3 kalimat) dalam bahasa petani yang ramah.
 Fokus HANYA pada petak di atas. Kalau hanya ada 1 petak, cukup bahas petak itu.
 Jangan mengarang nama petak yang tidak ada di daftar.`;
 
-    const resp = await fetch(`${API_BASE}/chat`,{
+    const resp = await fetch(ENDPOINT_CHAT,{
       method:'POST', headers:{'Content-Type':'application/json'},
       body: JSON.stringify({ message: prompt, analysisContext:null, history:[] }),
       signal: AbortSignal.timeout(8000)
@@ -359,7 +363,6 @@ Jangan mengarang nama petak yang tidak ada di daftar.`;
   }
 }
 
-// Buang kalimat yang menyebut petak yang tidak ada di daftar
 function sanitizeInsight(text, list){
   if (!text) return '';
   const validAll = new Set();
@@ -415,6 +418,7 @@ function fallbackInsight(){
 let camStream = null;
 let camFacing = 'environment';
 let capturedBlob = null;
+let capturedHST = null;
 
 function openCameraModal(){
   $('#camera-modal').classList.remove('hidden');
@@ -430,6 +434,7 @@ function closeCameraModal(){
 function resetCameraUI(){
   stopCameraStream();
   capturedBlob = null;
+  capturedHST = null;
   $('#video-preview').classList.add('hidden');
   $('#photo-preview').classList.add('hidden');
   $('#camera-empty').classList.remove('hidden');
@@ -438,6 +443,8 @@ function resetCameraUI(){
   $('#camera-capture').classList.add('hidden');
   $('#camera-capture').classList.remove('grid');
   $('#camera-submit').classList.add('hidden');
+  const inp = $('#input-plant-date');
+  if (inp) inp.value = '';
 }
 function stopCameraStream(){
   if (camStream){ camStream.getTracks().forEach(t=>t.stop()); camStream = null; }
@@ -520,17 +527,34 @@ function blobToBase64(blob){
 async function analyzePhoto(){
   if (!capturedBlob) return;
   $('#camera-loading').classList.remove('hidden');
+
+  // Hitung HST dari input tanggal (opsional)
+  const dateInput = $('#input-plant-date')?.value;
+  if (dateInput){
+    const d = new Date(dateInput + 'T00:00:00');
+    capturedHST = Math.max(0, Math.floor((new Date() - d) / (1000*60*60*24)));
+  } else {
+    capturedHST = null;
+  }
+
   try{
     const compressed = await compressImage(capturedBlob);
     const base64 = await blobToBase64(compressed);
-    const resp = await fetch(`${API_BASE}/analyze-onion`,{
-      method:'POST', headers:{'Content-Type':'application/json'},
-      body: JSON.stringify({ imageBase64:base64, mimeType:'image/jpeg', message:'Analisis kondisi tanaman bawang ini.' }),
-      signal: AbortSignal.timeout(30000)
+
+    const resp = await fetch(ENDPOINT_ANALYZE, {
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({
+        image_base64: base64,
+        hst: capturedHST,
+        note: ''
+      }),
+      signal: AbortSignal.timeout(45000)
     });
     if (!resp.ok) throw new Error('HTTP '+resp.status);
     const data = await resp.json();
     const parsed = parseAnalysis(data);
+    lastAnalysis = parsed;
     closeCameraModal();
     showResult(parsed, compressed);
   }catch(err){
@@ -540,8 +564,54 @@ async function analyzePhoto(){
   }
 }
 
+/**
+ * Parser universal: menerima 3 kemungkinan format response.
+ *  1. { status, prediction:{...}, advice }  ← endpoint /analyze-photo
+ *  2. { fase_ke, nama_fase, ... }           ← endpoint /analyze-onion (legacy)
+ *  3. { reply: "{...}" }                    ← worker versi lama
+ */
 function parseAnalysis(data){
+  // ── FORMAT 1: Worker /analyze-photo ──
+  if (data.prediction && data.prediction.predicted_label){
+    const p = data.prediction;
+    const hstNow = capturedHST || estimateHSTFromPhase(p.phase_number, p.hst_range);
+    const sisa = Math.max(0, PANEN_MAX - hstNow);
+    const scoreNote = (()=>{
+      const v = p.scores?.Vegetative ?? 0;
+      const b = p.scores?.['Bulb Dev.'] ?? 0;
+      if (Math.abs(v-b) < 0.15) return ' Model mencatat skor Vegetative & Bulb Dev. berdekatan — tanaman sedang di masa transisi fase.';
+      return '';
+    })();
+
+    // Kondisi tanaman diturunkan dari confidence
+    const kondisi = p.confidence >= 0.85 ? 'Sehat'
+                  : p.confidence >= 0.6  ? 'Perlu Perhatian'
+                  : 'Waspada';
+
+    // Ekstrak 3 saran dari teks advice Gemini
+    const saran = extractSuggestions(data.advice);
+
+    return {
+      fase_ke: p.phase_number,
+      nama_fase: p.phase_name_id,
+      estimasi_hst: `${p.hst_range}${capturedHST ? ` · input ${capturedHST} HST` : ''}`,
+      estimasi_panen_hari_ini: `± ${sisa} hari lagi (panen 55–65 HST)`,
+      kondisi_tanaman: kondisi,
+      diagnosis_singkat: `Terdeteksi ${p.phase_name_id} dengan keyakinan ${(p.confidence*100).toFixed(1)}%.${scoreNote}`,
+      saran_tindakan: saran.length ? saran : [
+        'Lanjutkan perawatan rutin sesuai fase.',
+        'Cek kelembapan tanah dan drainase bedengan.',
+        'Pantau tanda hama/bercak pada daun bagian bawah.'
+      ],
+      pesan_ramah: 'Hasil analisis dari Raspberry Pi + Gemini. Mau tanya lebih lanjut? Tekan tombol chat di bawah.',
+      _raw: data
+    };
+  }
+
+  // ── FORMAT 2: Legacy /analyze-onion ──
   if (data.fase_ke) return data;
+
+  // ── FORMAT 3: dibungkus { reply: "{...}" } ──
   const raw = data.reply || data.text || data.message;
   if (typeof raw === 'string'){
     try{
@@ -549,20 +619,45 @@ function parseAnalysis(data){
       if (match) return JSON.parse(match[0]);
     }catch{}
   }
+
+  // ── Fallback ──
   return {
     fase_ke: 3,
     nama_fase: 'Fase 3 - Pembentukan Umbi',
-    estimasi_hst: '28 - 32 HST',
-    estimasi_panen_hari_ini: '28 - 32 hari lagi',
+    estimasi_hst: '26 - 40 HST',
+    estimasi_panen_hari_ini: '± 30 hari lagi',
     kondisi_tanaman: 'Perlu Perhatian',
-    diagnosis_singkat: 'Daun terlihat sedikit menguning. Kemungkinan kekurangan nitrogen ringan atau kelembapan berlebih.',
-    saran_tindakan: [
-      'Cek drainase bedengan, pastikan air tidak menggenang.',
-      'Pupuk urea/KCL ringan sesuai dosis anjuran.',
-      'Pantau daun bawah untuk bercak trotol.'
-    ],
-    pesan_ramah: 'Terima kasih sudah memeriksa tanaman. Kalau ada yang mau ditanyakan, tulis saja di chat.'
+    diagnosis_singkat: 'Analisis tidak dapat diselesaikan sepenuhnya.',
+    saran_tindakan: ['Coba foto ulang dengan pencahayaan cukup.', 'Pastikan koneksi internet stabil.'],
+    pesan_ramah: 'Silakan coba lagi.'
   };
+}
+
+function estimateHSTFromPhase(phaseNum, hstRange){
+  if (!hstRange) return 30;
+  const nums = hstRange.match(/\d+/g);
+  if (!nums || !nums.length) return 30;
+  const lo = parseInt(nums[0]);
+  const hi = nums[1] ? parseInt(nums[1]) : lo;
+  return Math.round((lo+hi)/2);
+}
+
+function extractSuggestions(advice){
+  if (!advice) return [];
+  const lines = advice.split('\n');
+  const bullets = [];
+  for (const line of lines){
+    const m = line.match(/^\s*(?:\d+\.|[-*•])\s*(.+)$/);
+    if (m && m[1].length > 20){
+      bullets.push(m[1].replace(/\*\*/g,'').trim());
+      if (bullets.length >= 3) break;
+    }
+  }
+  if (!bullets.length){
+    const sentences = advice.split(/(?<=[.!?])\s+/).filter(s=>s.length > 30);
+    bullets.push(...sentences.slice(-3).map(s=>s.replace(/\*\*/g,'').trim()));
+  }
+  return bullets;
 }
 
 function showResult(r, blob){
@@ -570,7 +665,7 @@ function showResult(r, blob){
   const body = $('#result-body');
   const imgUrl = URL.createObjectURL(blob);
   const sm = statusMeta(r.kondisi_tanaman || 'Sehat');
-  const safe = (s)=> String(s||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const safe = escapeHtml;
 
   body.innerHTML = `
     <img src="${imgUrl}" class="w-full rounded-lg mb-2" alt="foto analisis"/>
@@ -700,7 +795,6 @@ function renderChatMessages(){
   }).join('');
   box.scrollTop = box.scrollHeight;
 }
-function escapeHtml(s){ return String(s||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 
 // ═══════════════════════════════════════════════════════════
 // RENDER ALL
@@ -709,7 +803,7 @@ function renderAll(){
   renderStats();
   renderTimeline();
   renderPlots();
-  loadInsight();   // refresh insight saat data petak berubah
+  loadInsight();
 }
 
 // ═══════════════════════════════════════════════════════════
@@ -781,25 +875,37 @@ function bindEvents(){
     chatHistory.push({ role:'assistant', text:'…', _pid:phId });
     renderChatMessages();
 
+    // Bangun konteks untuk worker
     let ctx = null;
     if (activeChatPlot){
       if (activeChatPlot.analysis){
-        ctx = { source:'foto', analysis:activeChatPlot.analysis };
+        const raw = activeChatPlot.analysis._raw || {};
+        ctx = {
+          source:'foto',
+          prediction: raw.prediction || null,
+          advice_prev: raw.advice || activeChatPlot.analysis.diagnosis_singkat || null
+        };
       } else {
         const hst = calcHST(activeChatPlot.plantingDate);
-        ctx = { plot:activeChatPlot.name, hst, fase:getPhase(hst).name, status:activeChatPlot.status, note:activeChatPlot.note };
+        ctx = {
+          plot: activeChatPlot.name,
+          hst,
+          fase: getPhase(hst).name,
+          status: activeChatPlot.status,
+          note: activeChatPlot.note
+        };
       }
     }
 
     try{
-      const resp = await fetch(`${API_BASE}/chat`,{
+      const resp = await fetch(ENDPOINT_CHAT,{
         method:'POST', headers:{'Content-Type':'application/json'},
         body: JSON.stringify({
           message: text,
           analysisContext: ctx,
           history: chatHistory.filter(m=>!m._pid).map(m=>({role:m.role,text:m.text}))
         }),
-        signal: AbortSignal.timeout(15000)
+        signal: AbortSignal.timeout(20000)
       });
       if (!resp.ok) throw new Error('HTTP '+resp.status);
       const data = await resp.json();
@@ -819,11 +925,11 @@ function bindEvents(){
 // BOOT
 // ═══════════════════════════════════════════════════════════
 (async function boot(){
-  migrateCache();                       // bersihkan cache format lama sekali
+  migrateCache();
   plots = await DataAdapter.fetchPlots();
   await DataAdapter.savePlots(plots);
   renderHeader();
-  renderAll();                          // di dalamnya sudah panggil loadInsight()
+  renderAll();
   renderSparkline();
   bindEvents();
   if ('serviceWorker' in navigator){
