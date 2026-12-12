@@ -1,36 +1,3 @@
-# 📘 Panduan Lengkap Menyusun `README.md` — TaniPintar Bawang Brebes
-
-Berdasarkan ringkasan yang kamu tulis, saya susun kerangka README yang **lengkap, terstruktur, dan siap presentasi** (untuk dosen/penguji, kolaborator, atau diri sendiri 6 bulan ke depan).
-
----
-
-## 🎯 Struktur README yang Saya Sarankan
-
-```
-1.  Header (judul + badge + tagline)
-2.  Ringkasan Proyek (elevator pitch)
-3.  Latar Belakang & Masalah
-4.  Solusi & Keunikan
-5.  Arsitektur Sistem (diagram besar)
-6.  Alur Data End-to-End (sequence diagram)
-7.  Use Case & Aktor
-8.  Teknologi yang Digunakan
-9.  Struktur Folder & File Penting
-10. Kontrak API (endpoints + contoh JSON)
-11. Cara Menjalankan (Pi + Worker + Frontend)
-12. Model AI & Dataset
-13. Pengujian & Validasi
-14. Catatan Operasional & Batasan
-15. Roadmap / Pengembangan Selanjutnya
-16. Troubleshooting
-17. Lisensi & Kredit
-```
-
----
-
-## 📝 Template Lengkap `README.md` (Siap Copy-Paste)
-
-```markdown
 <h1 align="center">🌱 TaniPintar — Teman Petani Pintar</h1>
 <h3 align="center">Asisten Agronomi AI untuk Bawang Merah Bima Brebes</h3>
 
